@@ -474,3 +474,26 @@ async fn first_page_fragments_refresh_the_mark_all_timestamp() {
     let starred = admin.htmx_get("/starred?fragment=items").await;
     assert!(!starred.body.contains(r#"id="rendered-at""#));
 }
+
+#[tokio::test]
+async fn standalone_entry_page_links_back_instead_of_stepping() {
+    let app = common::app().await;
+    let mut admin = app.admin().await;
+    let (feed_id, ids) =
+        common::seed_feed(&app, "admin", "https://a.example/feed", &["Alpha"]).await;
+
+    // Direct navigation has no list or pane: Back is a link to the feed and
+    // there are no next/previous buttons.
+    let page = admin.get(&format!("/entries/{}", ids[0])).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(&format!(
+        r#"<a class="icon-btn lg:hidden" href="/feeds/{feed_id}""#
+    )));
+    assert!(!page.body.contains("data-entry-step"));
+    assert!(!page.body.contains("data-close-pane"));
+
+    // The reader pane keeps them.
+    let pane = admin.htmx_get(&format!("/entries/{}", ids[0])).await;
+    assert!(pane.body.contains("data-entry-step"));
+    assert!(pane.body.contains("data-close-pane"));
+}

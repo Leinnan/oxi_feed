@@ -1,6 +1,6 @@
 // oxi_feed service worker: makes the app installable and shows an offline
-// page when a navigation fails. Served from /sw.js, which fills in the
-// precache list. Signed-in pages carry CSRF tokens and private data, so
+// page when a navigation fails. Served from /sw.js (`assets::service_worker`
+// fills in the precache list); not a static asset. Signed-in pages carry CSRF tokens and private data, so
 // navigations always go to the network and are never cached.
 (function () {
   "use strict";
@@ -26,6 +26,11 @@
             return null;
           }));
         })
+        // Navigations start on the network while the worker boots.
+        .then(function () {
+          if (self.registration.navigationPreload) return self.registration.navigationPreload.enable();
+          return null;
+        })
         .then(function () { return self.clients.claim(); })
     );
   });
@@ -38,7 +43,9 @@
 
     // Network only; the offline page when the server is unreachable.
     if (request.mode === "navigate") {
-      event.respondWith(fetch(request).catch(function () {
+      event.respondWith(Promise.resolve(event.preloadResponse).then(function (preloaded) {
+        return preloaded || fetch(request);
+      }).catch(function () {
         return caches.match("/offline", { cacheName: CACHE }).then(function (page) {
           return page || Response.error();
         });

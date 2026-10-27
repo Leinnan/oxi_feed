@@ -397,6 +397,8 @@ pub async fn entry(
     // Direct navigation (no JavaScript): a standalone page.
     let mut context = page_context(&ui, "reader");
     context.insert("title", &detail.row.title);
+    // No list to step through or pane to close: the toolbar links back.
+    context.insert("page", &true);
     insert_entry(&mut context, &detail);
     Ok(render(&state, "entry_page.html", &context)?.into_response())
 }

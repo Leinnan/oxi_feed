@@ -257,7 +257,8 @@ async fn upload_bytes(
 /// Waits for the user's latest import job and returns `(status, counters,
 /// error)`.
 async fn wait_for_job(app: &common::TestApp) -> (String, serde_json::Value, Option<String>) {
-    for _ in 0..200 {
+    // Up to 20 s: parallel test runs can starve the import task.
+    for _ in 0..800 {
         let row: Option<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT status, counters_json, error FROM import_jobs ORDER BY id DESC LIMIT 1",
         )

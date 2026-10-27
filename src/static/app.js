@@ -334,6 +334,20 @@
     if (label) label.textContent = failed ? "Loading more entries failed." : "Loading more entries…";
   }
   var moreObserver = null;
+  // Automatic loads since the list last scrolled. A list that does not
+  // scroll (a broken layout, a very tall screen) keeps the next sentinel in
+  // view, which would otherwise load the whole stream page after page.
+  var MAX_UNSCROLLED_LOADS = 2;
+  var unscrolledLoads = 0;
+  var waitingMore = null;
+  function autoLoad(more) {
+    if (unscrolledLoads >= MAX_UNSCROLLED_LOADS) {
+      waitingMore = more; // loaded once the user scrolls
+      return;
+    }
+    unscrolledLoads += 1;
+    loadMore(more);
+  }
   function observeMore() {
     var more = moreObserver && list.querySelector("[data-load-more]");
     if (more && !observed.has(more)) { observed.add(more); moreObserver.observe(more); }
@@ -472,9 +486,15 @@
         entries.forEach(function (entry) {
           if (!entry.isIntersecting) return;
           moreObserver.unobserve(entry.target);
-          if (!entry.target.classList.contains("is-failed")) loadMore(entry.target);
+          if (!entry.target.classList.contains("is-failed")) autoLoad(entry.target);
         });
       }, { root: list, rootMargin: "0px 0px 150% 0px" });
+      list.addEventListener("scroll", function () {
+        unscrolledLoads = 0;
+        var more = waitingMore;
+        waitingMore = null;
+        if (more && more.isConnected) autoLoad(more);
+      }, { passive: true });
       observeMore();
       document.addEventListener("htmx:afterSettle", observeMore);
     }
@@ -488,13 +508,20 @@
     var hoverTimer = null;
     var hovered = null;
     // Tracked by entry id: out-of-band swaps replace the hovered element.
-    list.addEventListener("mouseover", function (event) {
+    // Touch has no hover: a tap's pointerover arrives right before its click,
+    // so prefetching would fetch the opened entry twice.
+    list.addEventListener("pointerover", function (event) {
+      if (event.pointerType === "touch") return;
       var item = event.target.closest(".entry-item");
       var id = item ? item.getAttribute("data-entry-id") : null;
       if (id === hovered) return;
       hovered = id;
       window.clearTimeout(hoverTimer);
-      if (id && id !== selectedId) hoverTimer = window.setTimeout(function () { prefetch(id); }, 120);
+      if (id && id !== selectedId) {
+        hoverTimer = window.setTimeout(function () {
+          if (id !== selectedId) prefetch(id);
+        }, 120);
+      }
     });
     document.addEventListener("htmx:beforeRequest", function (event) {
       var elt = event.detail.elt;
@@ -624,6 +651,8 @@
       indicator.classList.add("is-loading");
       setPull(48);
       prefetched.clear();
+      unscrolledLoads = 0;
+      waitingMore = null;
       htmx.ajax("GET", url, { target: "#entry-list", swap: "innerHTML" })
         .then(function () { htmx.trigger(document.body, "counts-changed"); }, function () {})
         .then(function () {
@@ -631,29 +660,36 @@
           setPull(0);
         });
     }
-    list.addEventListener("touchstart", function (event) {
+    // The blocking touchmove listener only exists while a touch starts at
+    // the top of the list, so ordinary scrolling never waits on it.
+    function stopTracking() {
       pull = null;
-      if (event.touches.length !== 1 || list.scrollTop > 0 || indicator.classList.contains("is-loading")) return;
-      pull = { x: event.touches[0].clientX, y: event.touches[0].clientY, distance: 0 };
-    }, { passive: true });
-    list.addEventListener("touchmove", function (event) {
+      list.removeEventListener("touchmove", onPullMove, { passive: false });
+    }
+    function onPullMove(event) {
       if (!pull) return;
       var dx = event.touches[0].clientX - pull.x;
       var dy = event.touches[0].clientY - pull.y;
       if (dy <= 0 || list.scrollTop > 0 || (!pull.distance && Math.abs(dx) > dy)) {
         if (pull.distance) setPull(0);
         indicator.classList.remove("is-pulling");
-        pull = null;
+        stopTracking();
         return;
       }
       event.preventDefault(); // no native overscroll while pulling
       indicator.classList.add("is-pulling");
       pull.distance = Math.min(dy * 0.5, 110);
       setPull(pull.distance);
-    }, { passive: false });
+    }
+    list.addEventListener("touchstart", function (event) {
+      stopTracking();
+      if (event.touches.length !== 1 || list.scrollTop > 0 || indicator.classList.contains("is-loading")) return;
+      pull = { x: event.touches[0].clientX, y: event.touches[0].clientY, distance: 0 };
+      list.addEventListener("touchmove", onPullMove, { passive: false });
+    }, { passive: true });
     function endPull(event) {
       var ended = pull;
-      pull = null;
+      stopTracking();
       if (!ended) return;
       indicator.classList.remove("is-pulling");
       if (event.type === "touchend" && ended.distance >= PULL_DISTANCE) refresh();

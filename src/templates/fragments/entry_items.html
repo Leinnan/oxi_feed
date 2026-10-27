@@ -1,9 +1,9 @@
 {% for entry in entries %}{% include "fragments/entry_item.html" %}{% endfor %}
 {% if next_cursor %}
 {# app.js fires `load-more` about a screen and a half before the end of
-   the list (and near the end when reading with j); `intersect` is the
-   fallback. `#entry-list` scrolls itself, so `revealed` would not fire. #}
-<div class="load-more" data-load-more role="status" hx-get="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;cursor={{ next_cursor }}&amp;fragment=items" hx-trigger="load-more, intersect once root:#entry-list" hx-sync="this:drop" hx-swap="outerHTML">
+   the list (and near the end when reading with j). It alone decides, so it
+   can stop a list that does not scroll from loading page after page. #}
+<div class="load-more" data-load-more role="status" hx-get="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;cursor={{ next_cursor }}&amp;fragment=items" hx-trigger="load-more" hx-sync="this:drop" hx-swap="outerHTML">
   <span class="sr-only" data-load-more-label>Loading more entries…</span>
   <div class="entry-skeleton" aria-hidden="true"><span class="skeleton-line skeleton-meta"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-short"></span></div>
   <div class="entry-skeleton" aria-hidden="true"><span class="skeleton-line skeleton-meta"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-short"></span></div>

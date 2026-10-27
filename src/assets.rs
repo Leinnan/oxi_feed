@@ -98,11 +98,7 @@ pub fn service_worker(precache: bool) -> &'static str {
         };
         let version = blake3::hash(urls.join("\n").as_bytes()).to_hex()[..12].to_owned();
         let config = serde_json::json!({ "version": version, "urls": urls });
-        let source = STATIC
-            .get_file("sw.js")
-            .and_then(File::contents_utf8)
-            .unwrap_or_default();
-        source.replacen("self.__OXI_PRECACHE__", &config.to_string(), 1)
+        include_str!("web/sw.js").replacen("self.__OXI_PRECACHE__", &config.to_string(), 1)
     }
     static WITH_CACHE: LazyLock<String> = LazyLock::new(|| build(true));
     static WITHOUT_CACHE: LazyLock<String> = LazyLock::new(|| build(false));

@@ -196,6 +196,11 @@ async fn pwa_manifest_service_worker_and_offline_page_are_served() {
     assert!(worker.body.contains("/static/app.css?v="));
     assert!(worker.body.contains("\"/offline\""));
     assert!(!worker.body.contains("__OXI_PRECACHE__"));
+    // Only the filled-in copy is served.
+    assert_eq!(
+        client.get("/static/sw.js").await.status,
+        StatusCode::NOT_FOUND
+    );
 
     // The offline page is cached by the worker: no session data in it.
     let offline = client.get("/offline").await;
