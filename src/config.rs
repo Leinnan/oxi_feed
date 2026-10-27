@@ -83,6 +83,8 @@ pub struct Config {
     /// Largest accepted FreshRSS export upload in bytes
     /// (`OXI_FEED_IMPORT_MAX_BYTES`).
     pub import_max_bytes: usize,
+    /// SQLite pool size, page cache and memory map.
+    pub db: crate::db::DbTuning,
 }
 
 impl Default for Config {
@@ -110,6 +112,7 @@ impl Default for Config {
             background_workers: true,
             metrics_token: None,
             import_max_bytes: 256 * 1024 * 1024,
+            db: crate::db::DbTuning::default(),
         }
     }
 }
@@ -163,6 +166,16 @@ impl Config {
                 "OXI_FEED_RETENTION_DAYS must be at least 1".into(),
             ));
         }
+        let db = crate::db::DbTuning {
+            max_connections: parse("OXI_FEED_DB_MAX_CONNECTIONS", defaults.db.max_connections)?,
+            cache_kib: parse("OXI_FEED_DB_CACHE_KIB", defaults.db.cache_kib)?,
+            mmap_bytes: parse("OXI_FEED_DB_MMAP_BYTES", defaults.db.mmap_bytes)?,
+        };
+        if db.max_connections == 0 {
+            return Err(AppError::Config(
+                "OXI_FEED_DB_MAX_CONNECTIONS must be positive".into(),
+            ));
+        }
         Ok(Self {
             bind: parse("OXI_FEED_LISTEN_ADDR", defaults.bind)?,
             database_url,
@@ -189,6 +202,7 @@ impl Config {
             background_workers: true,
             metrics_token: var("OXI_FEED_METRICS_TOKEN")?,
             import_max_bytes: parse("OXI_FEED_IMPORT_MAX_BYTES", defaults.import_max_bytes)?,
+            db,
         })
     }
 
@@ -197,7 +211,7 @@ impl Config {
     #[must_use]
     pub fn summary(&self) -> String {
         format!(
-            "version {}, listen {}, database {}, cookie_secure {}, session_days {}, templates: {}, static: {}, refresh_interval {}s, max_concurrent_fetches {}, retention_days {}, allow_private_feeds {}, registration_enabled {}, trusted_proxies {}, websub {}, metrics {}",
+            "version {}, listen {}, database {}, cookie_secure {}, session_days {}, templates: {}, static: {}, refresh_interval {}s, max_concurrent_fetches {}, retention_days {}, allow_private_feeds {}, registration_enabled {}, trusted_proxies {}, websub {}, metrics {}, db connections {} cache {} KiB mmap {} bytes",
             env!("CARGO_PKG_VERSION"),
             self.bind,
             self.database_url,
@@ -221,6 +235,9 @@ impl Config {
             } else {
                 "off"
             },
+            self.db.max_connections,
+            self.db.cache_kib,
+            self.db.mmap_bytes,
         )
     }
 }

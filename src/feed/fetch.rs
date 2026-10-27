@@ -320,7 +320,11 @@ pub async fn fetch_limited(
             return Err(FetchError::TooLarge(limit));
         }
         let headers = response.headers().clone();
-        let mut body = Vec::new();
+        // Sized up front when the length is known (uncompressed responses),
+        // instead of growing by doubling to up to twice the body.
+        let mut body = Vec::with_capacity(response.content_length().map_or(0, |length| {
+            usize::try_from(length).unwrap_or(limit).min(limit)
+        }));
         while let Some(chunk) = response.chunk().await.map_err(network_error)? {
             if body.len() + chunk.len() > limit {
                 return Err(FetchError::TooLarge(limit));

@@ -87,6 +87,9 @@ All settings are environment variables (a `.env` file is read too); see
 | `OXI_FEED_USER_AGENT` | `oxi_feed/<version> …` | User-Agent for feed requests |
 | `OXI_FEED_METRICS_TOKEN` | — | Bearer token enabling `/metrics` |
 | `OXI_FEED_IMPORT_MAX_BYTES` | `268435456` | Largest FreshRSS export upload |
+| `OXI_FEED_DB_MAX_CONNECTIONS` | `10` | SQLite connections in the pool |
+| `OXI_FEED_DB_CACHE_KIB` | `2048` | SQLite page cache per connection (KiB) |
+| `OXI_FEED_DB_MMAP_BYTES` | `1073741824` | Memory-mapped reads of the database file (0 disables; mapped pages count toward RSS once per connection, see `docs/PERFORMANCE.md`) |
 | `RUST_LOG` | `oxi_feed=info` | Log filter |
 
 ### Behind a reverse proxy

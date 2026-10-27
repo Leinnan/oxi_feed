@@ -53,7 +53,7 @@ use tower_cookies::CookieManagerLayer;
 use tower_http::compression::CompressionLayer;
 
 pub use config::{AssetSource, Config};
-pub use db::connect;
+pub use db::{DbTuning, connect, connect_with};
 pub use error::{AppError, AppResult};
 pub use net_policy::{Resolver, SystemResolver};
 
@@ -83,6 +83,11 @@ pub struct AppState {
     pub metrics: Arc<metrics::Metrics>,
     /// Instance secret deriving Google Reader write tokens.
     pub instance_key: Arc<[u8; 32]>,
+    /// Permits for work that holds a downloaded document in memory (feed
+    /// refreshes, subscribing, WebSub deliveries, icons), whatever starts
+    /// it: `max_concurrent_fetches` bounds that memory, not just the
+    /// refresh worker. See [`AppState::heavy_permit`].
+    pub heavy_work: Arc<tokio::sync::Semaphore>,
 }
 
 impl AppState {
@@ -95,6 +100,7 @@ impl AppState {
     /// cannot be read or created.
     pub async fn new(config: Config, db: SqlitePool) -> AppResult<Self> {
         let templates = web::load_templates(&config.template_dir)?;
+        let config_fetches = config.max_concurrent_fetches.max(1);
         let instance_key = instance_key(&db).await?;
         let resolver: Arc<dyn Resolver> = Arc::new(SystemResolver);
         let http =
@@ -109,7 +115,17 @@ impl AppState {
             extract_signal: Arc::new(Notify::new()),
             metrics: Arc::new(metrics::Metrics::default()),
             instance_key: Arc::new(instance_key),
+            heavy_work: Arc::new(tokio::sync::Semaphore::new(config_fetches)),
         })
+    }
+
+    /// Waits for a [`AppState::heavy_work`] permit. Taken only by
+    /// top-level operations, never while holding one, so it cannot
+    /// deadlock.
+    pub async fn heavy_permit(&self) -> Option<tokio::sync::OwnedSemaphorePermit> {
+        // The semaphore is never closed, so this only fails in theory; the
+        // work then runs unthrottled rather than not at all.
+        self.heavy_work.clone().acquire_owned().await.ok()
     }
 
     /// Replaces the DNS resolver (tests pin addresses with it) and rebuilds
@@ -234,7 +250,7 @@ pub async fn run() -> AppResult<()> {
     tracing::info!(summary = %config.summary(), "configuration loaded");
 
     tracing::info!(database = %config.database_url, "connecting to database");
-    let db = db::connect(&config.database_url).await?;
+    let db = db::connect_with(&config.database_url, &config.db).await?;
     tracing::info!("database ready (migrations applied)");
 
     let bind = config.bind;

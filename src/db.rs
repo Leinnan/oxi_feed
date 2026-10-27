@@ -19,13 +19,45 @@ pub fn data_dir(url: &str) -> std::path::PathBuf {
         .map_or_else(|| std::path::PathBuf::from("."), Path::to_path_buf)
 }
 
+/// Memory-related SQLite settings of the pool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DbTuning {
+    /// Pooled connections (`OXI_FEED_DB_MAX_CONNECTIONS`).
+    pub max_connections: u32,
+    /// Page cache of each connection in KiB (`OXI_FEED_DB_CACHE_KIB`).
+    pub cache_kib: u32,
+    /// Largest memory map of the database file in bytes
+    /// (`OXI_FEED_DB_MMAP_BYTES`); 0 reads through `pread` only.
+    pub mmap_bytes: u64,
+}
+
+impl Default for DbTuning {
+    fn default() -> Self {
+        Self {
+            max_connections: 10,
+            cache_kib: 2048,
+            mmap_bytes: 1024 * 1024 * 1024,
+        }
+    }
+}
+
+/// Opens the SQLite pool with the default [`DbTuning`]; see
+/// [`connect_with`].
+///
+/// # Errors
+///
+/// Returns an error when the database cannot be opened or migrated.
+pub async fn connect(url: &str) -> AppResult<SqlitePool> {
+    connect_with(url, &DbTuning::default()).await
+}
+
 /// Opens the SQLite pool (WAL, full sync, foreign keys, busy timeout) and
 /// applies the embedded migrations.
 ///
 /// # Errors
 ///
 /// Returns an error when the database cannot be opened or migrated.
-pub async fn connect(url: &str) -> AppResult<SqlitePool> {
+pub async fn connect_with(url: &str, tuning: &DbTuning) -> AppResult<SqlitePool> {
     if let Some(path) = url
         .strip_prefix("sqlite://")
         .and_then(|value| value.split('?').next())
@@ -41,14 +73,18 @@ pub async fn connect(url: &str) -> AppResult<SqlitePool> {
         .synchronous(SqliteSynchronous::Full)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5))
-        // Sorts and window functions stay in memory; 8 MiB page cache per
-        // connection instead of the 2 MiB default. Reads go through a shared
-        // memory map (up to 1 GiB) instead of a `pread` per page miss.
+        // Sorts and window functions stay in memory. Reads go through a
+        // memory map of the file instead of a `pread` per page miss; the
+        // page cache then mostly holds pages being written.
         .pragma("temp_store", "memory")
-        .pragma("cache_size", "-8192")
-        .pragma("mmap_size", "1073741824");
+        .pragma("cache_size", format!("-{}", tuning.cache_kib))
+        .pragma("mmap_size", tuning.mmap_bytes.to_string());
+    // Connections opened for a burst close after a minute idle, returning
+    // their page cache and prepared statements; one stays open.
     let pool = SqlitePoolOptions::new()
-        .max_connections(10)
+        .max_connections(tuning.max_connections)
+        .min_connections(1)
+        .idle_timeout(Duration::from_secs(60))
         .connect_with(options)
         .await?;
     sqlx::migrate!().run(&pool).await?;

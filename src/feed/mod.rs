@@ -64,6 +64,7 @@ pub fn backoff_secs(interval: i64, errors: i64) -> i64 {
 ///
 /// Returns a database error when the feed cannot be read or updated.
 pub async fn refresh_feed(state: &AppState, feed_id: i64) -> AppResult<RefreshReport> {
+    let _permit = state.heavy_permit().await;
     let feed = sqlx::query_as::<_, FeedRow>(
         "SELECT url, etag, last_modified, error_count, icon_checked_at, body_hash
          FROM feeds WHERE id = ?",
@@ -118,10 +119,10 @@ pub async fn refresh_feed(state: &AppState, feed_id: i64) -> AppResult<RefreshRe
         }
         Ok((url, Outcome::Fetched(mut fetched))) => {
             let body = std::mem::take(&mut fetched.body);
-            match parse_off_thread(body, fetched.final_url.clone(), now)
-                .await
-                .1
-            {
+            // The body comes back from the parser unused: dropped here, so
+            // it is not held through the store.
+            let (_, parsed) = parse_off_thread(body, fetched.final_url.clone(), now).await;
+            match parsed {
                 Ok(parsed) => {
                     // One commit for the entries, the metadata and the schedule.
                     let mut tx = crate::db::write_tx(&state.db).await?;
@@ -376,6 +377,7 @@ pub async fn store_pushed(
     let Some(base) = base.and_then(|raw| Url::parse(&raw).ok()) else {
         return Ok(None);
     };
+    let _permit = state.heavy_permit().await;
     let now = now();
     let Ok(parsed) = parse_off_thread(body, base, now).await.1 else {
         return Ok(None);
@@ -424,6 +426,7 @@ struct Located {
 
 /// Fetches `url`; when it is an HTML page, tries the feeds it advertises.
 async fn locate_feed(state: &AppState, url: &Url) -> AppResult<Located> {
+    let _permit = state.heavy_permit().await;
     let outcome = fetch::fetch(state, url, &Validators::default())
         .await
         .map_err(|error| input_error(&error))?;

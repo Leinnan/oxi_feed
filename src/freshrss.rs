@@ -182,48 +182,167 @@ fn inspect(path: &Path, counters: &mut Counters) -> AppResult<Source> {
     }
 }
 
-/// Reads one export file, enforcing the size limits.
-fn read_file(path: &Path, source: &Source, position: usize, total: &mut u64) -> AppResult<Vec<u8>> {
-    let mut bytes = Vec::new();
-    match source {
-        Source::Zip(files) => {
-            let mut archive = zip::ZipArchive::new(std::fs::File::open(path)?)
-                .map_err(|error| AppError::BadRequest(error.to_string()))?;
-            let index = files.get(position).map_or(0, |(index, _)| *index);
-            let file = archive
-                .by_index(index)
-                .map_err(|error| AppError::BadRequest(error.to_string()))?;
-            file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+/// An open export: the ZIP archive (opened once per job), or the path of
+/// a single uploaded file.
+enum Opened {
+    Zip(zip::ZipArchive<std::fs::File>),
+    Single(PathBuf),
+}
+
+impl Opened {
+    fn open(path: &Path, source: &Source) -> AppResult<Self> {
+        Ok(match source {
+            Source::Zip(_) => Self::Zip(
+                zip::ZipArchive::new(std::fs::File::open(path)?)
+                    .map_err(|error| AppError::BadRequest(error.to_string()))?,
+            ),
+            Source::Single(_) => Self::Single(path.to_owned()),
+        })
+    }
+
+    /// Streams file `position` of `source` through `read`, enforcing the
+    /// per-file and total size limits on the bytes actually read.
+    fn with_file<T>(
+        &mut self,
+        source: &Source,
+        position: usize,
+        total: &mut u64,
+        read: impl FnOnce(&mut dyn Read) -> AppResult<T>,
+    ) -> AppResult<T> {
+        let mut budget = Budget {
+            read: 0,
+            total,
+            exceeded: None,
+        };
+        let outcome = match self {
+            Self::Zip(archive) => {
+                let index = match source {
+                    Source::Zip(files) => files.get(position).map_or(0, |(index, _)| *index),
+                    Source::Single(_) => 0,
+                };
+                let file = archive
+                    .by_index(index)
+                    .map_err(|error| AppError::BadRequest(error.to_string()))?;
+                read(&mut budget.wrap(file))
+            }
+            Self::Single(path) => read(&mut budget.wrap(std::fs::File::open(&*path)?)),
+        };
+        // A limit error explains a parse error caused by the cut-off input.
+        match budget.exceeded {
+            Some(message) => Err(AppError::BadRequest(message)),
+            None => outcome,
         }
-        Source::Single(_) => {
-            std::fs::File::open(path)?
-                .take(MAX_FILE_BYTES + 1)
-                .read_to_end(&mut bytes)?;
+    }
+}
+
+/// Counts the bytes read from export files against [`MAX_FILE_BYTES`] and
+/// [`MAX_TOTAL_BYTES`].
+struct Budget<'a> {
+    read: u64,
+    total: &'a mut u64,
+    exceeded: Option<String>,
+}
+
+impl<'a> Budget<'a> {
+    fn wrap<R: Read>(&mut self, inner: R) -> Budgeted<'_, 'a, R> {
+        Budgeted {
+            budget: self,
+            inner,
         }
     }
-    let size = bytes.len() as u64;
-    if size > MAX_FILE_BYTES {
-        return Err(AppError::BadRequest(format!(
-            "a file in the export is larger than {} MiB",
-            MAX_FILE_BYTES / 1024 / 1024
-        )));
+}
+
+struct Budgeted<'b, 'a, R> {
+    budget: &'b mut Budget<'a>,
+    inner: R,
+}
+
+impl<R: Read> Read for Budgeted<'_, '_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(buf)?;
+        let budget = &mut *self.budget;
+        budget.read += count as u64;
+        *budget.total += count as u64;
+        if budget.read > MAX_FILE_BYTES {
+            budget.exceeded = Some(format!(
+                "a file in the export is larger than {} MiB",
+                MAX_FILE_BYTES / 1024 / 1024
+            ));
+        } else if *budget.total > MAX_TOTAL_BYTES {
+            budget.exceeded = Some(format!(
+                "the export is larger than {} MiB uncompressed",
+                MAX_TOTAL_BYTES / 1024 / 1024
+            ));
+        }
+        match &budget.exceeded {
+            Some(message) => Err(std::io::Error::other(message.clone())),
+            None => Ok(count),
+        }
     }
-    *total += size;
-    if *total > MAX_TOTAL_BYTES {
-        return Err(AppError::BadRequest(format!(
-            "the export is larger than {} MiB uncompressed",
-            MAX_TOTAL_BYTES / 1024 / 1024
-        )));
-    }
-    Ok(bytes)
 }
 
 // FreshRSS JSON (Google Reader items, `toGReader('freshrss')`).
 
-#[derive(Deserialize)]
-struct Export {
-    #[serde(default)]
-    items: Vec<Item>,
+/// Deserializes an export object, handing each element of `items` to
+/// `on_item` as soon as it is read, so a file is never held in memory
+/// whole. Other members are skipped.
+struct ExportSeed<'f, F>(&'f mut F);
+
+impl<'de, F: FnMut(Item) -> Result<(), String>> serde::de::DeserializeSeed<'de>
+    for ExportSeed<'_, F>
+{
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de, F: FnMut(Item) -> Result<(), String>> serde::de::Visitor<'de> for ExportSeed<'_, F> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a FreshRSS export object")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "items" {
+                map.next_value_seed(ItemsSeed(&mut *self.0))?;
+            } else {
+                map.next_value::<serde::de::IgnoredAny>()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The `items` array of an export, element by element.
+struct ItemsSeed<'f, F>(&'f mut F);
+
+impl<'de, F: FnMut(Item) -> Result<(), String>> serde::de::DeserializeSeed<'de>
+    for ItemsSeed<'_, F>
+{
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de, F: FnMut(Item) -> Result<(), String>> serde::de::Visitor<'de> for ItemsSeed<'_, F> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a list of items")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(item) = seq.next_element::<Item>()? {
+            (self.0)(item).map_err(serde::de::Error::custom)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -311,95 +430,118 @@ fn states(categories: &[String], options: ImportOptions) -> (Option<bool>, bool,
     (read, starred, labels)
 }
 
-/// Parses a FreshRSS JSON file into entries (CPU-bound: runs on the
-/// blocking pool). Items without a feed URL or any id are counted as
-/// skipped.
-fn convert_items(
-    bytes: &[u8],
+/// Items converted per batch handed to the storing side.
+const ITEM_BATCH: usize = 500;
+
+/// Streams a FreshRSS JSON file from `reader`, converting each item and
+/// handing batches of [`ITEM_BATCH`] to `send` (CPU-bound: runs on the
+/// blocking pool). Returns the number of items skipped for lacking a feed
+/// URL or any id. `send` returns false when the storing side stopped.
+fn stream_items(
+    reader: &mut dyn Read,
     now: i64,
     options: ImportOptions,
-) -> AppResult<(Vec<Converted>, usize)> {
-    let export: Export = serde_json::from_slice(bytes)
-        .map_err(|error| AppError::BadRequest(format!("invalid FreshRSS JSON: {error}")))?;
-    let mut converted = Vec::with_capacity(export.items.len());
+    mut send: impl FnMut(Vec<Converted>) -> bool,
+) -> AppResult<usize> {
+    let mut batch = Vec::with_capacity(ITEM_BATCH);
     let mut skipped = 0;
-    for item in export.items {
-        let Some(feed_url) = item
-            .origin
-            .feed_url
-            .as_deref()
-            .and_then(|raw| fetch::parse_url(raw).ok())
-            .map(String::from)
-        else {
-            skipped += 1;
-            continue;
-        };
-        let url = item
-            .canonical
-            .iter()
-            .chain(&item.alternate)
-            .map(|link| link.href.trim())
-            .find(|href| href.starts_with("http://") || href.starts_with("https://"))
-            .map(str::to_owned);
-        // The feed's own id, as the parser would derive it: the guid, else
-        // the link.
-        let Some(guid) = item
-            .guid
-            .clone()
-            .filter(|guid| !guid.trim().is_empty())
-            .or_else(|| url.clone())
-            .or_else(|| item.id.clone())
-        else {
-            skipped += 1;
-            continue;
-        };
-        let (read, starred, labels) = states(&item.categories, options);
-        let base = url.as_deref().and_then(|raw| Url::parse(raw).ok());
-        let raw_html = item
-            .content
-            .or(item.summary)
-            .map(|body| body.content)
-            .unwrap_or_default();
-        let content_html = Sanitizer::new(base.as_ref()).clean(&raw_html);
-        let text = html_to_text(&content_html);
-        let title = item
-            .title
-            .as_deref()
-            .map(html_to_text)
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| excerpt(&text, 80));
-        let fetched_at = item
-            .crawl_time_msec
-            .as_ref()
-            .and_then(|value| match value {
-                serde_json::Value::String(text) => text.parse::<i64>().ok(),
-                serde_json::Value::Number(number) => number.as_i64(),
-                _ => None,
-            })
-            .map(|millis| millis / 1000);
-        let published_at = item.published.or(fetched_at).unwrap_or(now).min(now);
-        converted.push(Converted {
-            feed_url,
-            feed_title: item.origin.title.as_deref().map(html_to_text),
-            entry: ImportedEntry {
-                entry: ParsedEntry {
-                    guid,
-                    url,
-                    title,
-                    author: item.author.as_deref().map(html_to_text).unwrap_or_default(),
-                    summary: excerpt(&text, SUMMARY_CHARS),
-                    content_html,
-                    published_at,
-                    updated_at: None,
-                },
-                fetched_at: fetched_at.unwrap_or(published_at).min(now),
-                read,
-                starred,
-                labels,
-            },
-        });
+    let mut on_item = |item: Item| {
+        match convert_item(item, now, options) {
+            Some(converted) => batch.push(converted),
+            None => skipped += 1,
+        }
+        if batch.len() >= ITEM_BATCH
+            && !send(std::mem::replace(
+                &mut batch,
+                Vec::with_capacity(ITEM_BATCH),
+            ))
+        {
+            return Err(STOPPED.to_owned());
+        }
+        Ok(())
+    };
+    let mut deserializer = serde_json::Deserializer::from_reader(std::io::BufReader::new(reader));
+    serde::de::DeserializeSeed::deserialize(ExportSeed(&mut on_item), &mut deserializer)
+        .and_then(|()| deserializer.end())
+        .map_err(|error| AppError::BadRequest(format!("invalid FreshRSS JSON: {error}")))?;
+    if !batch.is_empty() {
+        send(batch);
     }
-    Ok((converted, skipped))
+    Ok(skipped)
+}
+
+/// Error text of a stream stopped because the storing side gave up.
+const STOPPED: &str = "the import stopped";
+
+/// Converts one FreshRSS item into an entry; `None` for items without a
+/// feed URL or any id.
+fn convert_item(item: Item, now: i64, options: ImportOptions) -> Option<Converted> {
+    let feed_url = item
+        .origin
+        .feed_url
+        .as_deref()
+        .and_then(|raw| fetch::parse_url(raw).ok())
+        .map(String::from)?;
+    let url = item
+        .canonical
+        .iter()
+        .chain(&item.alternate)
+        .map(|link| link.href.trim())
+        .find(|href| href.starts_with("http://") || href.starts_with("https://"))
+        .map(str::to_owned);
+    // The feed's own id, as the parser would derive it: the guid, else
+    // the link.
+    let guid = item
+        .guid
+        .clone()
+        .filter(|guid| !guid.trim().is_empty())
+        .or_else(|| url.clone())
+        .or_else(|| item.id.clone())?;
+    let (read, starred, labels) = states(&item.categories, options);
+    let base = url.as_deref().and_then(|raw| Url::parse(raw).ok());
+    let raw_html = item
+        .content
+        .or(item.summary)
+        .map(|body| body.content)
+        .unwrap_or_default();
+    let content_html = Sanitizer::new(base.as_ref()).clean(&raw_html);
+    let text = html_to_text(&content_html);
+    let title = item
+        .title
+        .as_deref()
+        .map(html_to_text)
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| excerpt(&text, 80));
+    let fetched_at = item
+        .crawl_time_msec
+        .as_ref()
+        .and_then(|value| match value {
+            serde_json::Value::String(text) => text.parse::<i64>().ok(),
+            serde_json::Value::Number(number) => number.as_i64(),
+            _ => None,
+        })
+        .map(|millis| millis / 1000);
+    let published_at = item.published.or(fetched_at).unwrap_or(now).min(now);
+    Some(Converted {
+        feed_url,
+        feed_title: item.origin.title.as_deref().map(html_to_text),
+        entry: ImportedEntry {
+            entry: ParsedEntry {
+                guid,
+                url,
+                title,
+                author: item.author.as_deref().map(html_to_text).unwrap_or_default(),
+                summary: excerpt(&text, SUMMARY_CHARS),
+                content_html,
+                published_at,
+                updated_at: None,
+            },
+            fetched_at: fetched_at.unwrap_or(published_at).min(now),
+            read,
+            starred,
+            labels,
+        },
+    })
 }
 
 /// Converts a FreshRSS auto-read search into a filter rule `(field,
@@ -564,9 +706,10 @@ struct Progress {
     job_id: i64,
     counters: Counters,
     notes: Vec<String>,
-    /// `(feed URL, guid)` of entries already counted: an entry appears in
-    /// its feed's file and again in the starred file.
-    seen: std::collections::HashSet<(String, String)>,
+    /// Digests of `(feed URL, guid)` of entries already counted: an entry
+    /// appears in its feed's file and again in the starred file. 16 bytes
+    /// each instead of two strings, for up to [`MAX_ITEMS`] entries.
+    seen: std::collections::HashSet<[u8; 16]>,
 }
 
 impl Progress {
@@ -659,41 +802,67 @@ async fn import(
     let mut feeds: HashMap<String, i64> = HashMap::new();
     let mut total_bytes = 0_u64;
     let mut items = 0_usize;
+    let source = std::sync::Arc::new(source);
+    let mut opened = {
+        let (path, source) = (path.to_owned(), source.clone());
+        tokio::task::spawn_blocking(move || Opened::open(&path, &source))
+            .await
+            .map_err(|_| AppError::BadRequest("reading the export failed".into()))??
+    };
     for (position, kind) in kinds.into_iter().enumerate() {
         if (kind == Kind::Feed && !options.read_state)
             || (kind == Kind::Starred && !options.starred_labels && !options.read_state)
         {
             continue;
         }
-        let bytes = {
-            let (path, source) = (path.to_owned(), source.clone());
-            let mut total = total_bytes;
-            let read = tokio::task::spawn_blocking(move || {
-                read_file(&path, &source, position, &mut total).map(|bytes| (bytes, total))
-            })
-            .await
-            .map_err(|_| AppError::BadRequest("reading the export failed".into()))??;
-            total_bytes = read.1;
-            read.0
-        };
         match kind {
             Kind::Opml => {
-                import_opml(state, user_id, &bytes, options, &mut feeds, progress).await?;
+                let source = source.clone();
+                let mut total = total_bytes;
+                let (bytes, back, total) = tokio::task::spawn_blocking(move || {
+                    let mut bytes = Vec::new();
+                    let read = opened.with_file(&source, position, &mut total, |reader| {
+                        Ok(reader.read_to_end(&mut bytes)?)
+                    });
+                    (read.map(|_| bytes), opened, total)
+                })
+                .await
+                .map_err(|_| AppError::BadRequest("reading the export failed".into()))?;
+                opened = back;
+                total_bytes = total;
+                import_opml(state, user_id, &bytes?, options, &mut feeds, progress).await?;
             }
             Kind::Feed | Kind::Starred => {
+                // The file is parsed on the blocking pool and stored here a
+                // batch at a time; the bounded channel keeps at most a
+                // couple of batches in memory.
+                let (sender, mut receiver) = tokio::sync::mpsc::channel::<Vec<Converted>>(1);
+                let source = source.clone();
+                let mut total = total_bytes;
                 let now = now();
-                let (converted, skipped) =
-                    tokio::task::spawn_blocking(move || convert_items(&bytes, now, options))
-                        .await
-                        .map_err(|_| AppError::BadRequest("reading the export failed".into()))??;
-                items += converted.len();
-                if items > MAX_ITEMS {
-                    return Err(AppError::BadRequest(format!(
-                        "the export holds more than {MAX_ITEMS} entries"
-                    )));
+                let reading = tokio::task::spawn_blocking(move || {
+                    let skipped = opened.with_file(&source, position, &mut total, |reader| {
+                        stream_items(reader, now, options, |batch| {
+                            sender.blocking_send(batch).is_ok()
+                        })
+                    });
+                    (skipped, opened, total)
+                });
+                while let Some(batch) = receiver.recv().await {
+                    items += batch.len();
+                    if items > MAX_ITEMS {
+                        return Err(AppError::BadRequest(format!(
+                            "the export holds more than {MAX_ITEMS} entries"
+                        )));
+                    }
+                    import_items(state, user_id, batch, &mut feeds, progress).await?;
                 }
-                progress.counters.items_skipped += skipped;
-                import_items(state, user_id, converted, &mut feeds, progress).await?;
+                let (skipped, back, total) = reading
+                    .await
+                    .map_err(|_| AppError::BadRequest("reading the export failed".into()))?;
+                opened = back;
+                total_bytes = total;
+                progress.counters.items_skipped += skipped?;
             }
         }
         progress.counters.files += 1;
@@ -812,6 +981,17 @@ async fn feed_for(
     Ok(id)
 }
 
+/// Key of an entry in [`Progress::seen`].
+fn seen_key(feed_url: &str, guid: &str) -> [u8; 16] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(feed_url.as_bytes());
+    hasher.update(&[0]);
+    hasher.update(guid.as_bytes());
+    let mut key = [0; 16];
+    key.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+    key
+}
+
 async fn import_items(
     state: &AppState,
     user_id: i64,
@@ -838,7 +1018,7 @@ async fn import_items(
         // (repeats are still applied: they may add a star or a label).
         let mut repeats = 0;
         for item in &entries {
-            if !progress.seen.insert((url.clone(), item.entry.guid.clone())) {
+            if !progress.seen.insert(seen_key(&url, &item.entry.guid)) {
                 repeats += 1;
                 continue;
             }

@@ -144,19 +144,28 @@ pub struct EntryDetail {
     /// Listing fields.
     #[serde(flatten)]
     pub row: EntryRow,
-    /// Sanitized HTML body to show: the extracted full article when the
-    /// subscriber prefers it and it exists, else the feed's content.
-    pub content_html: String,
-    /// The feed's own content.
+    /// The feed's own content (sanitized HTML).
     pub feed_html: String,
     /// The extracted full article, when one was fetched successfully.
     pub full_html: Option<String>,
     /// Why the last extraction failed, if it did.
     pub full_error: Option<String>,
-    /// `content_html` is the full article.
+    /// [`EntryDetail::content_html`] is the full article.
     pub showing_full: bool,
     /// The user's labels on this entry.
     pub tags: Vec<Tag>,
+}
+
+impl EntryDetail {
+    /// Sanitized HTML body to show: the extracted full article when it is
+    /// chosen (`showing_full`) and exists, else the feed's content.
+    #[must_use]
+    pub fn content_html(&self) -> &str {
+        match &self.full_html {
+            Some(full) if self.showing_full => full,
+            _ => &self.feed_html,
+        }
+    }
 }
 
 /// A user label.
@@ -394,22 +403,45 @@ pub async fn entries_by_ids(
     user_id: i64,
     ids: &[i64],
 ) -> AppResult<Vec<EntryDetail>> {
+    load_entries(db, user_id, ids, true).await
+}
+
+/// Joins of [`load_entries`] with the extracted articles.
+static ENTRY_JOINS_WITH_EXTRACTS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    ENTRY_JOINS.replace(
+        " WHERE st.user_id = ",
+        " LEFT JOIN entry_extracts x ON x.entry_id = e.id WHERE st.user_id = ",
+    )
+});
+
+/// Loads entries by id; without `content`, the bodies are left empty
+/// (listing fields, flags and tags only).
+async fn load_entries(
+    db: &SqlitePool,
+    user_id: i64,
+    ids: &[i64],
+    content: bool,
+) -> AppResult<Vec<EntryDetail>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
+    let id_list = crate::db::json_list(ids);
     let mut query = QueryBuilder::<Sqlite>::new(ENTRY_COLUMNS);
-    query.push(
-        ", e.content_html, NULLIF(x.content_html, '') AS full_html, x.error AS full_error,
-         COALESCE(s.full_content, 0) AS full_content",
-    );
-    query.push(ENTRY_JOINS.replace(
-        " WHERE st.user_id = ",
-        " LEFT JOIN entry_extracts x ON x.entry_id = e.id WHERE st.user_id = ",
-    ));
+    if content {
+        query.push(
+            ", e.content_html, NULLIF(x.content_html, '') AS full_html, x.error AS full_error,
+             COALESCE(s.full_content, 0) AS full_content",
+        );
+        query.push(ENTRY_JOINS_WITH_EXTRACTS.as_str());
+    } else {
+        query
+            .push(", '' AS content_html, NULL AS full_html, NULL AS full_error, 0 AS full_content");
+        query.push(ENTRY_JOINS);
+    }
     query.push_bind(user_id);
     query
         .push(" AND e.id IN (SELECT value FROM json_each(")
-        .push_bind(crate::db::json_list(ids))
+        .push_bind(&id_list)
         .push("))");
     let rows = query.build().fetch_all(db).await?;
     let mut details = Vec::with_capacity(rows.len());
@@ -421,11 +453,6 @@ pub async fn entries_by_ids(
         let showing_full = prefers_full && full_html.is_some();
         details.push(EntryDetail {
             row: EntryRow::from_row(&row)?,
-            content_html: if showing_full {
-                full_html.clone().unwrap_or_default()
-            } else {
-                feed_html.clone()
-            },
             feed_html,
             full_html,
             full_error: row.try_get("full_error")?,
@@ -440,7 +467,7 @@ pub async fn entries_by_ids(
          ORDER BY t.name COLLATE NOCASE",
     )
     .bind(user_id)
-    .bind(crate::db::json_list(ids))
+    .bind(&id_list)
     .fetch_all(db)
     .await?
     {
@@ -466,6 +493,23 @@ pub async fn entries_by_ids(
 /// Returns [`AppError::NotFound`] when the user cannot see the entry.
 pub async fn entry(db: &SqlitePool, user_id: i64, entry_id: i64) -> AppResult<EntryDetail> {
     entries_by_ids(db, user_id, &[entry_id])
+        .await?
+        .pop()
+        .ok_or(AppError::NotFound)
+}
+
+/// Loads one entry without its content: listing fields, flags and tags, for
+/// responses that do not show the body.
+///
+/// # Errors
+///
+/// Returns [`AppError::NotFound`] when the user cannot see the entry.
+pub async fn entry_without_content(
+    db: &SqlitePool,
+    user_id: i64,
+    entry_id: i64,
+) -> AppResult<EntryDetail> {
+    load_entries(db, user_id, &[entry_id], false)
         .await?
         .pop()
         .ok_or(AppError::NotFound)

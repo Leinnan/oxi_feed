@@ -192,6 +192,7 @@ pub fn refresh_icon_if_stale(state: &AppState, feed_id: i64, checked_at: Option<
     }
     let state = state.clone();
     tokio::spawn(async move {
+        let _permit = state.heavy_permit().await;
         if let Err(error) = refresh_icon(&state, feed_id).await {
             tracing::warn!(feed_id, %error, "icon refresh failed");
         }

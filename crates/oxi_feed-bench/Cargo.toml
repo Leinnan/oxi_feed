@@ -15,6 +15,7 @@ axum = "0.8"
 blake3 = "1"
 dhat = { version = "0.3", optional = true }
 http-body-util = "0.1"
+memory-stats = "1"
 oxi_feed = { path = "../.." }
 oxi_feed-seed = { path = "../oxi_feed-seed" }
 reqwest = { version = "0.13", default-features = false }

@@ -241,6 +241,11 @@ async fn infinite_scroll_pages_through_entries() {
     assert!(next.body.contains("Entry number 44"));
     assert!(!next.body.contains("<!doctype html>"));
     assert!(!next.body.contains("Entry number 39"));
+    // The first page ends in a sentinel that loads the next one; the last
+    // page has none.
+    assert!(first.body.contains("data-load-more"));
+    assert!(first.body.contains(r#"hx-sync="this:drop""#));
+    assert!(!next.body.contains("data-load-more"));
 }
 
 #[tokio::test]

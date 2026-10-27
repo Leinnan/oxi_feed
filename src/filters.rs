@@ -12,6 +12,8 @@ use crate::{AppError, AppResult, feed::parse::ParsedEntry, feed::sanitize::html_
 const MAX_PATTERN: usize = 200;
 /// Rules per user.
 const MAX_RULES: i64 = 200;
+/// Unread entries matched per query by [`apply_to_unread`].
+const APPLY_PAGE: i64 = 500;
 
 /// A stored rule.
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -168,32 +170,49 @@ pub async fn apply_to_new(
 ///
 /// Returns a database error when a query fails.
 pub async fn apply_to_unread(db: &SqlitePool, rule: &Rule, now: i64) -> AppResult<u64> {
-    let rows = sqlx::query_as::<_, (i64, String, String, String)>(
-        "SELECT st.entry_id, e.title, e.author, e.content_html
-         FROM entry_states st
-         JOIN entries e ON e.id = st.entry_id
-         JOIN subscriptions s ON s.user_id = st.user_id AND s.feed_id = st.feed_id
-         WHERE st.user_id = ? AND st.is_read = 0
-           AND (? IS NULL OR st.feed_id = ?)
-           AND (? IS NULL OR s.category_id = ?)",
-    )
-    .bind(rule.user_id)
-    .bind(rule.feed_id)
-    .bind(rule.feed_id)
-    .bind(rule.category_id)
-    .bind(rule.category_id)
-    .fetch_all(db)
-    .await?;
     let needle = rule.pattern.to_lowercase();
     let mut actions = Actions::default();
-    for (entry_id, title, author, html) in &rows {
-        let mut text = EntryText::new(title, author, html);
-        if rule.matches(&needle, &mut text) {
-            if rule.action == "star" {
-                actions.star.push((rule.user_id, *entry_id));
-            } else {
-                actions.read.push((rule.user_id, *entry_id));
+    // Entries are matched a page at a time (keyset on the entry id), so
+    // memory stays at one page of contents however many are unread; only
+    // the matching ids are kept.
+    let mut after = 0_i64;
+    loop {
+        let rows = sqlx::query_as::<_, (i64, String, String, String)>(
+            "SELECT st.entry_id, e.title, e.author, e.content_html
+             FROM entry_states st
+             JOIN entries e ON e.id = st.entry_id
+             JOIN subscriptions s ON s.user_id = st.user_id AND s.feed_id = st.feed_id
+             WHERE st.user_id = ? AND st.is_read = 0 AND st.entry_id > ?
+               AND (? IS NULL OR st.feed_id = ?)
+               AND (? IS NULL OR s.category_id = ?)
+             ORDER BY st.entry_id
+             LIMIT ?",
+        )
+        .bind(rule.user_id)
+        .bind(after)
+        .bind(rule.feed_id)
+        .bind(rule.feed_id)
+        .bind(rule.category_id)
+        .bind(rule.category_id)
+        .bind(APPLY_PAGE)
+        .fetch_all(db)
+        .await?;
+        let Some(last) = rows.last() else {
+            break;
+        };
+        after = last.0;
+        for (entry_id, title, author, html) in &rows {
+            let mut text = EntryText::new(title, author, html);
+            if rule.matches(&needle, &mut text) {
+                if rule.action == "star" {
+                    actions.star.push((rule.user_id, *entry_id));
+                } else {
+                    actions.read.push((rule.user_id, *entry_id));
+                }
             }
+        }
+        if i64::try_from(rows.len()).unwrap_or(i64::MAX) < APPLY_PAGE {
+            break;
         }
     }
     let mut tx = crate::db::write_tx(db).await?;

@@ -77,6 +77,16 @@
   .entry-item { @apply block cursor-pointer border-b border-line px-4 py-3 hover:bg-sunken focus-visible:-outline-offset-2; }
   .entry-item[aria-busy="true"] { @apply opacity-60; }
   .entry-item.is-selected { @apply bg-accent-soft; }
+  /* Rows far outside the list's viewport skip layout and paint, so a list
+     scrolled through thousands of entries stays fast. */
+  .entry-item { content-visibility: auto; contain-intrinsic-size: auto 5.25rem; }
+
+  /* Placeholder rows of the next page, shaped like .entry-item so the real
+     rows replace them without the list jumping. */
+  .entry-skeleton { @apply flex flex-col gap-2 border-b border-line px-4 py-3; }
+  .skeleton-line { @apply block h-3.5 w-11/12 rounded bg-sunken motion-safe:animate-pulse; }
+  .skeleton-meta { @apply h-2.5 w-1/3; }
+  .skeleton-short { @apply w-2/3; }
   .entry-item .entry-title { @apply font-normal text-muted; }
   .entry-item.is-unread .entry-title { @apply font-semibold text-ink; }
 

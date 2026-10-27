@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use axum::{
-    body::Bytes,
+    body::Body,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
@@ -327,6 +327,9 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
 /// with a missing or wrong signature are acknowledged (as the protocol
 /// requires) but ignored.
 ///
+/// The body is only read once the path secret matched, so unknown callers
+/// cannot make the server buffer documents.
+///
 /// # Errors
 ///
 /// Returns a database error when storing fails.
@@ -334,11 +337,14 @@ pub async fn deliver(
     State(state): State<AppState>,
     Path((feed_id, secret)): Path<(i64, String)>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> AppResult<Response> {
     let Some(feed) = callback_feed(&state, feed_id, &secret).await? else {
         // Unknown callback: 410 tells the hub to stop delivering.
         return Ok(StatusCode::GONE.into_response());
+    };
+    let Ok(body) = axum::body::to_bytes(body, state.config.max_feed_bytes).await else {
+        return Ok(StatusCode::PAYLOAD_TOO_LARGE.into_response());
     };
     let signature = headers
         .get("x-hub-signature")
@@ -348,7 +354,7 @@ pub async fn deliver(
         state.metrics.websub_rejected.inc();
         return Ok(StatusCode::ACCEPTED.into_response());
     }
-    if let Some(new) = crate::feed::store_pushed(&state, feed_id, body.to_vec()).await? {
+    if let Some(new) = crate::feed::store_pushed(&state, feed_id, Vec::from(body)).await? {
         state.metrics.websub_deliveries.inc();
         tracing::info!(feed_id, new, "websub delivery stored");
     } else {

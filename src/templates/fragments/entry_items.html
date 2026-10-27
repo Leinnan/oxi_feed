@@ -1,7 +1,16 @@
 {% for entry in entries %}{% include "fragments/entry_item.html" %}{% endfor %}
 {% if next_cursor %}
-<div class="flex justify-center p-4" data-load-more hx-get="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;cursor={{ next_cursor }}&amp;fragment=items" hx-trigger="revealed, load-more" hx-swap="outerHTML">
-  <span class="text-sm text-muted">Loading more…</span>
+{# app.js fires `load-more` about a screen and a half before the end of
+   the list (and near the end when reading with j); `intersect` is the
+   fallback. `#entry-list` scrolls itself, so `revealed` would not fire. #}
+<div class="load-more" data-load-more role="status" hx-get="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;cursor={{ next_cursor }}&amp;fragment=items" hx-trigger="load-more, intersect once root:#entry-list" hx-sync="this:drop" hx-swap="outerHTML">
+  <span class="sr-only" data-load-more-label>Loading more entries…</span>
+  <div class="entry-skeleton" aria-hidden="true"><span class="skeleton-line skeleton-meta"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-short"></span></div>
+  <div class="entry-skeleton" aria-hidden="true"><span class="skeleton-line skeleton-meta"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-short"></span></div>
+  <div class="entry-skeleton" aria-hidden="true"><span class="skeleton-line skeleton-meta"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-short"></span></div>
+  <div class="hidden p-4 text-center text-sm text-muted" data-load-more-failed>
+    Couldn't load more entries. <button type="button" class="link" data-load-more-retry>Retry</button>
+  </div>
 </div>
 {% elif entries | length == 0 and not next_cursor %}
 <div class="p-10 text-center text-sm text-muted" data-empty-list>

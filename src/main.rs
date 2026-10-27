@@ -6,11 +6,26 @@
 
 use std::error::Error;
 
-#[tokio::main]
-async fn main() {
+/// Threads for blocking work (feed parsing, article extraction, imports),
+/// instead of Tokio's default of 512: the work itself is bounded far
+/// lower, and every idle thread keeps a stack and an allocator arena.
+const MAX_BLOCKING_THREADS: usize = 64;
+
+fn main() {
     install_panic_hook();
     oxi_feed::init_logging();
-    if let Err(error) = oxi_feed::run().await {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(MAX_BLOCKING_THREADS)
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("oxi_feed failed to start: {error}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(error) = runtime.block_on(oxi_feed::run()) {
         report_fatal(&error);
         std::process::exit(1);
     }

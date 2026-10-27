@@ -5,9 +5,9 @@
 //! concurrently up to `OXI_FEED_MAX_CONCURRENT_FETCHES`. The worker sleeps
 //! until the next poll, a manual refresh request, or shutdown.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
-use tokio::{sync::Semaphore, sync::watch, task::JoinSet};
+use tokio::{sync::watch, task::JoinSet};
 
 use crate::{AppResult, AppState, db::now, feed};
 
@@ -79,23 +79,19 @@ pub async fn request_refresh(state: &AppState, feed_ids: &[i64]) -> AppResult<()
     Ok(())
 }
 
-/// Refreshes every due feed once, concurrently, and waits for completion.
-/// Used by tests and by the worker loop.
+/// Refreshes every due feed once, concurrently (at most
+/// `max_concurrent_fetches` at a time, see [`AppState::heavy_work`]), and
+/// waits for completion. Used by tests.
 ///
 /// # Errors
 ///
 /// Returns a database error when claiming fails.
 pub async fn refresh_due(state: &AppState) -> AppResult<Vec<feed::RefreshReport>> {
     let ids = claim_due(state, usize::MAX >> 1).await?;
-    let semaphore = Arc::new(Semaphore::new(state.config.max_concurrent_fetches));
     let mut tasks = JoinSet::new();
     for id in ids {
         let state = state.clone();
-        let semaphore = semaphore.clone();
-        tasks.spawn(async move {
-            let _permit = semaphore.acquire_owned().await;
-            feed::refresh_feed(&state, id).await
-        });
+        tasks.spawn(async move { feed::refresh_feed(&state, id).await });
     }
     let mut reports = Vec::new();
     while let Some(joined) = tasks.join_next().await {

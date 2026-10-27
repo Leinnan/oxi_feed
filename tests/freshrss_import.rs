@@ -604,3 +604,67 @@ async fn upload_bytes_without_refresh(
     let text = response.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&text).into_owned())
 }
+
+#[tokio::test]
+async fn large_files_import_in_batches_and_count_repeats_once() {
+    // More items than one storing batch, with the starred ones listed again
+    // in the starred file.
+    let app = common::app().await;
+    let mut admin = app.admin().await;
+    let feed_url = "https://bulk.example/feed.xml";
+    let feed_items: Vec<serde_json::Value> = (0..1_200)
+        .map(|i| {
+            let mut categories = vec![if i % 2 == 0 { READ } else { UNREAD }];
+            if i % 10 == 0 {
+                categories.push(STARRED);
+            }
+            item(
+                feed_url,
+                &format!("bulk-{i}"),
+                &format!("https://bulk.example/{i}"),
+                &format!("Bulk {i}"),
+                &categories,
+            )
+        })
+        .collect();
+    let starred_items: Vec<serde_json::Value> = (0..1_200)
+        .step_by(10)
+        .map(|i| {
+            item(
+                feed_url,
+                &format!("bulk-{i}"),
+                &format!("https://bulk.example/{i}"),
+                &format!("Bulk {i}"),
+                &[STARRED],
+            )
+        })
+        .collect();
+    let archive = zip(&[
+        ("feed_2026-10-27_1_1.json", articles(feed_items)),
+        ("starred_2026-10-27.json", articles(starred_items)),
+    ]);
+    upload_bytes(&app, &mut admin, &archive, ALL).await;
+    let (status, counters, error) = wait_for_job(&app).await;
+    assert_eq!(status, "done", "{error:?}");
+    assert_eq!(counters["entries_imported"], 1_200);
+    assert_eq!(counters["entries_matched"], 0);
+    assert_eq!(counters["starred"], 120);
+    assert_eq!(counters["marked_read"], 600);
+    assert_eq!(scalar(&app, "SELECT count(*) FROM entries").await, 1_200);
+    assert_eq!(
+        scalar(
+            &app,
+            "SELECT count(*) FROM entry_states WHERE is_starred = 1"
+        )
+        .await,
+        120
+    );
+    assert_eq!(
+        state_of(&app, "admin", "Bulk 1199").await,
+        Some((false, false))
+    );
+    assert_eq!(
+        state_of(&app, "admin", "Bulk 1190").await,
+        Some((true, true))
+    );
+}

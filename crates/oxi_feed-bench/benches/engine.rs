@@ -82,10 +82,18 @@ fn bench_extract(c: &mut Criterion) {
         b.iter(|| readable_article(black_box(&page), &url).unwrap());
     });
     group.bench_function("decode_utf8", |b| {
-        b.iter(|| decode_html(black_box(page.as_bytes()), Some("text/html; charset=utf-8")));
+        b.iter_batched(
+            || page.as_bytes().to_vec(),
+            |body| decode_html(black_box(body), Some("text/html; charset=utf-8")),
+            BatchSize::SmallInput,
+        );
     });
     group.bench_function("decode_latin2_meta", |b| {
-        b.iter(|| decode_html(black_box(&latin2), None));
+        b.iter_batched(
+            || latin2.clone(),
+            |body| decode_html(black_box(body), None),
+            BatchSize::SmallInput,
+        );
     });
     group.finish();
 }

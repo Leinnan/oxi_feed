@@ -655,3 +655,46 @@ async fn prefetch_has_no_side_effects_and_scrolling_marks_read() {
             .contains("data-mark-on-scroll=\"1\"")
     );
 }
+
+#[tokio::test]
+async fn applying_a_rule_now_reaches_every_unread_entry_past_one_page() {
+    // More unread entries than one page of `apply_to_unread`.
+    let app = common::app().await;
+    app.admin().await;
+    let titles: Vec<String> = (0..1_250)
+        .map(|i| {
+            if i % 5 == 0 {
+                format!("Sponsored post {i}")
+            } else {
+                format!("Post {i}")
+            }
+        })
+        .collect();
+    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    common::seed_feed(&app, "admin", "https://many.example/feed", &refs).await;
+    let admin_id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'admin'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let rule = oxi_feed::filters::create(
+        &app.state.db,
+        admin_id,
+        &oxi_feed::filters::NewRule {
+            scope: "all",
+            field: "title",
+            pattern: "sponsored",
+            action: "star",
+        },
+    )
+    .await
+    .unwrap();
+    let changed = oxi_feed::filters::apply_to_unread(&app.state.db, &rule, 1_760_000_000)
+        .await
+        .unwrap();
+    assert_eq!(changed, 250);
+    let starred: i64 = sqlx::query_scalar("SELECT count(*) FROM entry_states WHERE is_starred = 1")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(starred, 250);
+}

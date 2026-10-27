@@ -158,6 +158,49 @@ pub fn json_feed_document(entries: usize, seed: u64) -> String {
     )
 }
 
+/// A FreshRSS JSON export (`toGReader('freshrss')` shape) with `items`
+/// entries of about 4 KB HTML each, spread over `feeds` feeds; every tenth
+/// entry is starred and every other one read.
+#[must_use]
+pub fn freshrss_export(items: usize, feeds: usize, seed: u64) -> String {
+    let mut rng = Rng(seed);
+    let mut json = String::from(
+        "{\"id\":\"user/admin/state/org.freshrss/all\",\"title\":\"List of articles\",\"items\":[",
+    );
+    for index in 0..items {
+        if index > 0 {
+            json.push(',');
+        }
+        let feed = index % feeds.max(1);
+        let mut categories = vec!["\"user/-/state/com.google/reading-list\""];
+        categories.push(if index % 2 == 0 {
+            "\"user/-/state/com.google/read\""
+        } else {
+            "\"user/-/state/com.google/unread\""
+        });
+        if index % 10 == 0 {
+            categories.push("\"user/-/state/com.google/starred\"");
+        }
+        let html = rich_html(&mut rng, 6)
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        let _ = write!(
+            json,
+            "{{\"guid\":\"https://feed{feed}.example/posts/{index}\",\
+             \"crawlTimeMsec\":\"1760000000000\",\"published\":{},\"title\":\"{}\",\
+             \"author\":\"{}\",\"canonical\":[{{\"href\":\"https://feed{feed}.example/posts/{index}\"}}],\
+             \"categories\":[{}],\"origin\":{{\"title\":\"Feed {feed}\",\
+             \"feedUrl\":\"https://feed{feed}.example/feed.xml\"}},\"content\":{{\"content\":\"{html}\"}}}}",
+            1_759_000_000 + index as i64,
+            rng.sentence(6),
+            rng.sentence(2),
+            categories.join(","),
+        );
+    }
+    json.push_str("]}");
+    json
+}
+
 /// A web page of about 150 KB: navigation, an article and a long footer.
 #[must_use]
 pub fn article_page(seed: u64) -> String {
@@ -292,6 +335,22 @@ async fn seeded_template(options: &SeedOptions) -> AnyResult<PathBuf> {
     Ok(path)
 }
 
+/// The default [`oxi_feed::DbTuning`], overridden by the server's
+/// `OXI_FEED_DB_*` variables, so the load test can compare settings.
+fn db_tuning_from_env() -> AnyResult<oxi_feed::DbTuning> {
+    let mut tuning = oxi_feed::DbTuning::default();
+    if let Ok(value) = std::env::var("OXI_FEED_DB_MAX_CONNECTIONS") {
+        tuning.max_connections = value.parse()?;
+    }
+    if let Ok(value) = std::env::var("OXI_FEED_DB_CACHE_KIB") {
+        tuning.cache_kib = value.parse()?;
+    }
+    if let Ok(value) = std::env::var("OXI_FEED_DB_MMAP_BYTES") {
+        tuning.mmap_bytes = value.parse()?;
+    }
+    Ok(tuning)
+}
+
 /// Builds a seeded, signed-in application on a private copy of the cached
 /// dataset.
 pub async fn bench_app(options: &SeedOptions) -> AnyResult<BenchApp> {
@@ -303,9 +362,10 @@ pub async fn bench_app(options: &SeedOptions) -> AnyResult<BenchApp> {
         database_url: format!("sqlite://{}", db_path.display()),
         background_workers: false,
         allow_private_feeds: true,
+        db: db_tuning_from_env()?,
         ..Config::default()
     };
-    let db = oxi_feed::connect(&config.database_url).await?;
+    let db = oxi_feed::connect_with(&config.database_url, &config.db).await?;
     let state = AppState::new(config, db).await?;
     let router = oxi_feed::router(state.clone());
 

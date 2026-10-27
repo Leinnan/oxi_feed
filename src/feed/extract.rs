@@ -28,9 +28,10 @@ const CONCURRENCY: usize = 3;
 const IDLE_POLL: Duration = Duration::from_secs(60);
 
 /// Decodes an HTML page: charset from the `Content-Type` header, else from a
-/// `<meta>` declaration, else UTF-8 (lossy).
+/// `<meta>` declaration, else UTF-8 (lossy). The body's buffer is reused
+/// when it is already valid text in that encoding.
 #[must_use]
-pub fn decode_html(body: &[u8], content_type: Option<&str>) -> String {
+pub fn decode_html(body: Vec<u8>, content_type: Option<&str>) -> String {
     fn charset_after(text: &str, marker: &str) -> Option<String> {
         let start = text.find(marker)? + marker.len();
         let rest = text[start..].trim_start_matches(['"', '\'', ' ']);
@@ -49,7 +50,22 @@ pub fn decode_html(body: &[u8], content_type: Option<&str>) -> String {
     let encoding = declared
         .and_then(|label| encoding_rs::Encoding::for_label(label.as_bytes()))
         .unwrap_or(encoding_rs::UTF_8);
-    let (text, _, _) = encoding.decode(body);
+    // Without a byte order mark (which decoding honours over the label),
+    // UTF-8, or ASCII in an ASCII-compatible encoding, is already the text.
+    let reusable = if encoding == encoding_rs::UTF_8 {
+        !body.starts_with(b"\xef\xbb\xbf")
+    } else {
+        encoding.is_ascii_compatible() && body.is_ascii()
+    };
+    let body = if reusable {
+        match String::from_utf8(body) {
+            Ok(text) => return text,
+            Err(error) => error.into_bytes(),
+        }
+    } else {
+        body
+    };
+    let (text, _, _) = encoding.decode(&body);
     text.into_owned()
 }
 
@@ -116,18 +132,22 @@ pub async fn extract_entry(state: &AppState, entry_id: i64) -> AppResult<Result<
 
 async fn fetch_article(state: &AppState, raw_url: &str) -> Result<String, String> {
     let url = fetch::parse_url(raw_url).map_err(|error| error.to_string())?;
-    let fetched = match fetch::fetch_limited(state, &url, &Validators::default(), MAX_PAGE_BYTES)
-        .await
-        .map_err(|error| error.to_string())?
-    {
-        Outcome::Fetched(fetched) => fetched,
-        Outcome::NotModified { .. } => return Err("the server sent no content".into()),
-    };
+    let mut fetched =
+        match fetch::fetch_limited(state, &url, &Validators::default(), MAX_PAGE_BYTES)
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            Outcome::Fetched(fetched) => fetched,
+            Outcome::NotModified { .. } => return Err("the server sent no content".into()),
+        };
     if !looks_like_html(fetched.content_type.as_deref(), &fetched.body) {
         return Err("the article link is not a web page".into());
     }
     tokio::task::spawn_blocking(move || {
-        let html = decode_html(&fetched.body, fetched.content_type.as_deref());
+        let html = decode_html(
+            std::mem::take(&mut fetched.body),
+            fetched.content_type.as_deref(),
+        );
         readable_article(&html, &fetched.final_url)
     })
     .await
@@ -207,10 +227,19 @@ mod tests {
     fn pages_are_decoded_by_declared_charset() {
         let latin2 =
             b"<html><head><meta charset=\"iso-8859-2\"></head><body>\xb1\xe6</body></html>";
-        assert!(decode_html(latin2, None).contains("ąć"));
-        let header = decode_html(b"\xe9t\xe9", Some("text/html; charset=windows-1252"));
+        assert!(decode_html(latin2.to_vec(), None).contains("ąć"));
+        let header = decode_html(
+            b"\xe9t\xe9".to_vec(),
+            Some("text/html; charset=windows-1252"),
+        );
         assert_eq!(header, "été");
-        assert_eq!(decode_html("żółw".as_bytes(), Some("text/html")), "żółw");
+        assert_eq!(
+            decode_html("żółw".as_bytes().to_vec(), Some("text/html")),
+            "żółw"
+        );
+        // A byte order mark is dropped; invalid UTF-8 is replaced.
+        assert_eq!(decode_html(b"\xef\xbb\xbfok".to_vec(), None), "ok");
+        assert_eq!(decode_html(b"a\xffb".to_vec(), None), "a\u{fffd}b");
     }
 
     #[test]

@@ -279,19 +279,53 @@
     if (!all.length) return;
     var index = all.indexOf(selected());
     if (index === all.length - 1 && step > 0) {
-      // At the end: load the next page, then continue.
+      // At the end: wait for the next page (usually already on its way),
+      // then continue.
       var more = list.querySelector("[data-load-more]");
       if (more) {
         list.addEventListener("htmx:afterSettle", function next() {
           list.removeEventListener("htmx:afterSettle", next);
           move(step);
         });
-        htmx.trigger(more, "load-more");
+        loadMore(more);
       }
       return;
     }
-    var target = index < 0 ? all[0] : all[Math.min(Math.max(index + step, 0), all.length - 1)];
+    var position = index < 0 ? 0 : Math.min(Math.max(index + step, 0), all.length - 1);
+    var target = all[position];
     if (target !== all[index]) select(target, true);
+    // Reading with the keyboard: fetch the next page before reaching it.
+    if (step > 0 && all.length - 1 - position < READ_AHEAD_ITEMS) loadMore();
+  }
+
+  // Infinite scroll. The next page is requested well before the end of the
+  // list comes into view, so scrolling normally never shows the
+  // placeholder; a failed request offers a retry instead of a dead end.
+  var READ_AHEAD_ITEMS = 10;
+  function loadMore(more) {
+    more = more || (list && list.querySelector("[data-load-more]"));
+    if (!more) return;
+    if (more.classList.contains("is-failed")) showLoadMoreFailed(more, false);
+    htmx.trigger(more, "load-more"); // hx-sync drops repeats while in flight
+  }
+  function showLoadMoreFailed(more, failed) {
+    more.classList.toggle("is-failed", failed);
+    more.querySelectorAll(".entry-skeleton").forEach(function (row) {
+      row.classList.toggle("hidden", failed);
+    });
+    var message = more.querySelector("[data-load-more-failed]");
+    if (message) message.classList.toggle("hidden", !failed);
+    var label = more.querySelector("[data-load-more-label]");
+    if (label) label.textContent = failed ? "Loading more entries failed." : "Loading more entries…";
+  }
+  var moreObserver = null;
+  function observeMore() {
+    var more = moreObserver && list.querySelector("[data-load-more]");
+    if (more && !observed.has(more)) { observed.add(more); moreObserver.observe(more); }
+  }
+  function loadMoreFailed(event) {
+    var more = event.detail.elt;
+    if (more && more.matches && more.matches("[data-load-more]")) showLoadMoreFailed(more, true);
   }
   function clickInPane(selector) {
     var button = pane && pane.querySelector(selector);
@@ -388,8 +422,13 @@
   }
   function observeItems() {
     if (!observer) return;
+    // Only unread entries can be marked; out-of-band swaps bring changed
+    // entries back as new elements, which are looked at again.
     items().forEach(function (item) {
-      if (!observed.has(item)) { observed.add(item); observer.observe(item); }
+      if (!observed.has(item)) {
+        observed.add(item);
+        if (item.classList.contains("is-unread")) observer.observe(item);
+      }
     });
   }
 
@@ -400,6 +439,7 @@
           var item = entry.target;
           var top = entry.rootBounds ? entry.rootBounds.top : list.getBoundingClientRect().top;
           if (entry.isIntersecting || entry.boundingClientRect.bottom > top) return;
+          observer.unobserve(item);
           if (!item.classList.contains("is-unread")) return;
           item.classList.remove("is-unread");
           var dot = item.querySelector(".bg-accent.rounded-full");
@@ -412,6 +452,24 @@
       observeItems();
       window.addEventListener("pagehide", flushScrollQueue);
     }
+    if ("IntersectionObserver" in window) {
+      moreObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          moreObserver.unobserve(entry.target);
+          if (!entry.target.classList.contains("is-failed")) loadMore(entry.target);
+        });
+      }, { root: list, rootMargin: "0px 0px 150% 0px" });
+      observeMore();
+      document.addEventListener("htmx:afterSettle", observeMore);
+    }
+    document.addEventListener("htmx:responseError", loadMoreFailed);
+    document.addEventListener("htmx:sendError", loadMoreFailed);
+    document.addEventListener("htmx:timeout", loadMoreFailed);
+    list.addEventListener("click", function (event) {
+      var retry = event.target.closest("[data-load-more-retry]");
+      if (retry) loadMore(retry.closest("[data-load-more]"));
+    });
     var hoverTimer = null;
     var hovered = null;
     // Tracked by entry id: out-of-band swaps replace the hovered element.

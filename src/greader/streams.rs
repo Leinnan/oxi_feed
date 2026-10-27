@@ -213,7 +213,7 @@ fn item(detail: &EntryDetail) -> Item<'_> {
         },
         summary: Summary {
             direction: "ltr",
-            content: &detail.content_html,
+            content: detail.content_html(),
         },
     }
 }

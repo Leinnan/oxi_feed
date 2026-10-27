@@ -390,6 +390,64 @@ async fn retention_keeps_unread_starred_and_recent_entries() {
 }
 
 #[tokio::test]
+async fn retention_keeps_the_newest_entries_of_each_feed() {
+    let app = common::app_with(|config| config.retention_days = 1).await;
+    let alice = user(&app, "alice").await;
+    // Old, read entries no longer listed: 70 in one feed, 30 in another.
+    for (url, entries) in [
+        ("https://big.example/f", 70_i64),
+        ("https://small.example/f", 30),
+    ] {
+        let feed_id: i64 = sqlx::query_scalar("INSERT INTO feeds (url) VALUES (?) RETURNING id")
+            .bind(url)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO subscriptions (user_id, feed_id) VALUES (?, ?)")
+            .bind(alice)
+            .bind(feed_id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        for i in 0..entries {
+            let id: i64 = sqlx::query_scalar(
+                "INSERT INTO entries (feed_id, guid_hash, guid, content_hash, published_at, last_seen_at)
+                 VALUES (?, ?, ?, 'h', unixepoch() - 864000 - ?, unixepoch() - 864000) RETURNING id",
+            )
+            .bind(feed_id)
+            .bind(format!("g{i}"))
+            .bind(format!("g{i}"))
+            .bind(i)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO entry_states (user_id, entry_id, feed_id, is_read) VALUES (?, ?, ?, 1)",
+            )
+            .bind(alice)
+            .bind(id)
+            .bind(feed_id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        }
+    }
+    common::index_for_search(&app).await;
+    let purged = retention::purge(&app.state).await.unwrap();
+    // Only the big feed's 20 oldest go; each feed keeps its newest 50.
+    assert_eq!(purged.entries, 20);
+    let oldest_left: i64 = sqlx::query_scalar(
+        "SELECT max(CAST(substr(guid, 2) AS INTEGER)) FROM entries e
+         JOIN feeds f ON f.id = e.feed_id WHERE f.url = 'https://big.example/f'",
+    )
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(oldest_left, 49);
+    assert_eq!(count(&app, "SELECT count(*) FROM entries").await, 80);
+}
+
+#[tokio::test]
 async fn concurrent_refreshes_and_reader_writes_do_not_fail() {
     let server = MockServer::start().await;
     let items: Vec<(String, String)> = (0..200)

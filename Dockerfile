@@ -28,7 +28,11 @@ WORKDIR /app
 # image needs nothing but the executable itself.
 COPY --from=builder --chown=10001:10001 /out/oxi_feed /usr/local/bin/oxi_feed
 
-ENV OXI_FEED_LISTEN_ADDR=0.0.0.0:8080 \
+# glibc creates up to 8 malloc arenas per core for a threaded process and
+# rarely returns their memory; two keep the resident size close to the
+# live heap.
+ENV MALLOC_ARENA_MAX=2 \
+    OXI_FEED_LISTEN_ADDR=0.0.0.0:8080 \
     OXI_FEED_DATABASE_URL=sqlite:///data/oxi_feed.db?mode=rwc \
     OXI_FEED_COOKIE_SECURE=false \
     RUST_LOG=oxi_feed=info

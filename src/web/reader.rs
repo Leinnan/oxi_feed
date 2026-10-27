@@ -344,16 +344,8 @@ pub struct EntryQuery {
 /// Applies an explicit `view` choice to the entry's content.
 fn choose_view(detail: &mut reader::EntryDetail, view: Option<&str>) {
     match view {
-        Some("feed") => {
-            detail.content_html.clone_from(&detail.feed_html);
-            detail.showing_full = false;
-        }
-        Some("full") => {
-            if let Some(full) = &detail.full_html {
-                detail.content_html.clone_from(full);
-                detail.showing_full = true;
-            }
-        }
+        Some("feed") => detail.showing_full = false,
+        Some("full") => detail.showing_full = detail.full_html.is_some(),
         _ => {}
     }
 }
@@ -362,7 +354,7 @@ fn choose_view(detail: &mut reader::EntryDetail, view: Option<&str>) {
 fn insert_entry(context: &mut Context, detail: &reader::EntryDetail) {
     context.insert("entry", &detail.row);
     context.insert("entry_tags", &detail.tags);
-    context.insert("content_html", &detail.content_html);
+    context.insert("content_html", detail.content_html());
     context.insert("showing_full", &detail.showing_full);
 }
 
@@ -409,7 +401,8 @@ pub async fn set_read(
 ) -> AppResult<Response> {
     let read = form.value == "1";
     reader::set_read(&state.db, ui.user_id(), &[entry_id], read).await?;
-    let detail = reader::entry(&state.db, ui.user_id(), entry_id).await?;
+    // The actions and the list item never show the body.
+    let detail = reader::entry_without_content(&state.db, ui.user_id(), entry_id).await?;
     entry_response(&state, &ui, &detail, "fragments/entry_actions.html", true)
 }
 
@@ -420,7 +413,7 @@ pub async fn set_starred(
 ) -> AppResult<Response> {
     let starred = form.value == "1";
     reader::set_starred(&state.db, ui.user_id(), &[entry_id], starred).await?;
-    let detail = reader::entry(&state.db, ui.user_id(), entry_id).await?;
+    let detail = reader::entry_without_content(&state.db, ui.user_id(), entry_id).await?;
     entry_response(&state, &ui, &detail, "fragments/entry_actions.html", true)
 }
 
@@ -610,7 +603,7 @@ async fn entry_tags_response(
     ui: &UiSession,
     entry_id: i64,
 ) -> AppResult<Response> {
-    let detail = reader::entry(&state.db, ui.user_id(), entry_id).await?;
+    let detail = reader::entry_without_content(&state.db, ui.user_id(), entry_id).await?;
     let mut context = Context::new();
     context.insert("entry", &detail.row);
     context.insert("entry_tags", &detail.tags);
@@ -625,7 +618,7 @@ pub async fn add_entry_tag(
     Path(entry_id): Path<i64>,
     CsrfForm { ui, form }: CsrfForm<TagForm>,
 ) -> AppResult<Response> {
-    reader::entry(&state.db, ui.user_id(), entry_id).await?;
+    reader::entry_without_content(&state.db, ui.user_id(), entry_id).await?;
     reader::add_tag(&state.db, ui.user_id(), &[entry_id], &form.name).await?;
     entry_tags_response(&state, &ui, entry_id).await
 }
