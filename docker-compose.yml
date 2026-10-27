@@ -1,0 +1,40 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: oxi_feed:local
+    restart: unless-stopped
+    init: true
+    environment:
+      OXI_FEED_LISTEN_ADDR: ${OXI_FEED_LISTEN_ADDR:-0.0.0.0:8080}
+      OXI_FEED_DATABASE_URL: ${OXI_FEED_DATABASE_URL:-sqlite:///data/oxi_feed.db?mode=rwc}
+      OXI_FEED_COOKIE_SECURE: ${OXI_FEED_COOKIE_SECURE:-false}
+      OXI_FEED_SESSION_DAYS: ${OXI_FEED_SESSION_DAYS:-30}
+      OXI_FEED_PUBLIC_URL: ${OXI_FEED_PUBLIC_URL:-}
+      OXI_FEED_TRUSTED_PROXIES: ${OXI_FEED_TRUSTED_PROXIES:-}
+      OXI_FEED_REFRESH_INTERVAL_MINUTES: ${OXI_FEED_REFRESH_INTERVAL_MINUTES:-30}
+      OXI_FEED_RETENTION_DAYS: ${OXI_FEED_RETENTION_DAYS:-90}
+      OXI_FEED_ALLOW_PRIVATE_FEEDS: ${OXI_FEED_ALLOW_PRIVATE_FEEDS:-false}
+      OXI_FEED_REGISTRATION_ENABLED: ${OXI_FEED_REGISTRATION_ENABLED:-false}
+      RUST_LOG: ${RUST_LOG:-oxi_feed=info}
+    ports:
+      - "${OXI_FEED_PUBLISH_ADDRESS:-127.0.0.1}:8080:8080"
+    volumes:
+      - oxi_feed-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:8080/ready"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  oxi_feed-data:

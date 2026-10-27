@@ -1,0 +1,9 @@
+# Bundled SQLite build flags (read by libsqlite3-sys).
+#
+# libsqlite3-sys enables SQLITE_ENABLE_MEMORY_MANAGEMENT, which makes every
+# connection share one page cache behind a process-wide mutex, and SQLite
+# keeps memory statistics behind another global mutex on every allocation.
+# With a pool of connections serving requests in parallel those two locks
+# serialized the server (see docs/PERFORMANCE.md); neither feature is used.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_MEMORY_MANAGEMENT -DSQLITE_DEFAULT_MEMSTATUS=0"

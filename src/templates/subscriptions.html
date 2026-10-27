@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-6 text-2xl font-semibold tracking-tight">Feeds</h1>
+
+<section class="card mb-6" aria-labelledby="add-title">
+  <h2 id="add-title" class="mb-1 text-lg font-semibold">Add a feed</h2>
+  <p class="mb-4 text-sm text-muted">Paste a feed address, or a website address — its feed is found automatically.</p>
+  {% set add_category_id = add_category_id | default(value="") %}
+  <form method="post" action="/subscriptions" class="grid gap-3 md:grid-cols-[1fr_12rem_auto] md:items-end" data-busy="Finding feed…">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="label" for="feed-url">Address</label>
+      <input class="input {% if add_error | default(value="") %}border-danger{% endif %}" id="feed-url" name="url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" value="{{ add_url | default(value="") }}" required autofocus{% if add_error | default(value="") %} aria-invalid="true" aria-describedby="feed-url-error"{% endif %}>
+    </div>
+    <div>
+      <label class="label" for="feed-category">Category</label>
+      <select class="input" id="feed-category" name="category_id">
+        <option value="">None</option>
+        {% for category in categories %}<option value="{{ category.id }}" {% if add_category_id == category.id ~ "" %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn-primary" type="submit">Subscribe</button>
+    {% if add_error | default(value="") %}
+    <p id="feed-url-error" class="text-sm text-danger md:col-span-3" role="alert">{{ add_error }}</p>
+    {% endif %}
+  </form>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-[1fr_20rem]">
+  <section aria-labelledby="list-title">
+    <div class="mb-3 flex flex-wrap items-center gap-3">
+      <h2 id="list-title" class="text-lg font-semibold">Subscriptions <span class="text-sm font-normal text-muted">({{ subscriptions | length }})</span></h2>
+      {% if subscriptions | length > 10 %}
+      <label class="sr-only" for="feed-filter">Filter subscriptions</label>
+      <input id="feed-filter" class="input ml-auto h-9 w-full sm:w-56" type="search" placeholder="Filter…" data-filter-list="#subscription-list" autocomplete="off">
+      {% endif %}
+    </div>
+    {% if subscriptions | length == 0 %}
+    <p class="card text-sm text-muted">You do not follow any feeds yet.</p>
+    {% endif %}
+    <ul id="subscription-list" class="divide-y divide-line rounded-xl border border-line bg-panel">
+      {% for feed in subscriptions %}
+      <li class="p-4" data-filter-text="{{ feed.title | lower }} {{ feed.url | lower }}">
+        <div class="flex flex-wrap items-start gap-3">
+          <div class="min-w-0 flex-1">
+            <a class="font-medium hover:text-accent" href="/feeds/{{ feed.feed_id }}">{{ feed.title }}</a>
+            {% if feed.last_error %}<span class="ml-1 rounded-full bg-danger/10 px-2 py-0.5 align-middle text-xs font-medium text-danger">Failing</span>{% endif %}
+            <p class="truncate text-xs text-muted">{{ feed.url }}</p>
+            {% if feed.last_error %}
+            <p class="mt-1 text-xs text-danger">{% if feed.error_count > 1 %}{{ feed.error_count }} failed attempts: {% endif %}{{ feed.last_error }}</p>
+            {% elif feed.last_success_at %}
+            <p class="mt-1 text-xs text-muted">Updated <time datetime="{{ feed.last_success_at | iso }}">{{ feed.last_success_at | utc }}</time> · {{ feed.unread }} unread</p>
+            {% else %}
+            <p class="mt-1 text-xs text-muted">Waiting for the first fetch…</p>
+            {% endif %}
+          </div>
+          <details class="group w-full shrink-0 sm:relative sm:w-auto">
+            <summary class="btn btn-sm edit-toggle cursor-pointer list-none group-open:bg-sunken">Edit</summary>
+            <div class="mt-2 space-y-3 rounded-xl border border-line bg-panel p-4 sm:absolute sm:right-0 sm:z-10 sm:w-72 sm:shadow-lg">
+              <form method="post" action="/subscriptions/{{ feed.feed_id }}" class="space-y-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div>
+                  <label class="label" for="title-{{ feed.feed_id }}">Title</label>
+                  <input class="input" id="title-{{ feed.feed_id }}" name="title" value="{{ feed.custom_title | default(value="") }}" placeholder="{{ feed.title }}" maxlength="200">
+                </div>
+                <div>
+                  <label class="label" for="category-{{ feed.feed_id }}">Category</label>
+                  <select class="input" id="category-{{ feed.feed_id }}" name="category_id">
+                    <option value="">None</option>
+                    {% for category in categories %}<option value="{{ category.id }}" {% if feed.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}
+                  </select>
+                </div>
+                <label class="flex items-start gap-2 text-sm">
+                  <input type="checkbox" class="mt-1 accent-accent" name="full_content" {% if feed.full_content %}checked{% endif %}>
+                  <span>Load full articles<span class="hint block">For feeds that only publish excerpts: the article is fetched from its page.</span></span>
+                </label>
+                <button class="btn-primary btn-sm" type="submit">Save</button>
+              </form>
+              <div class="flex gap-2 border-t border-line pt-3">
+                <form method="post" action="/feeds/{{ feed.feed_id }}/refresh"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">Refresh now</button></form>
+                <form method="post" action="/subscriptions/{{ feed.feed_id }}/unsubscribe" data-confirm="Unsubscribe from {{ feed.title }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn-danger btn-sm" type="submit">Unsubscribe</button></form>
+              </div>
+            </div>
+          </details>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <div class="space-y-6">
+    <section class="card" aria-labelledby="categories-title">
+      <h2 id="categories-title" class="mb-3 text-lg font-semibold">Categories</h2>
+      <ul class="mb-4 space-y-2">
+        {% for category in categories %}
+        <li class="flex items-center gap-2">
+          <form method="post" action="/categories/{{ category.id }}/rename" class="flex flex-1 gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label class="sr-only" for="cat-{{ category.id }}">Name of {{ category.name }}</label>
+            <input class="input py-1" id="cat-{{ category.id }}" name="name" value="{{ category.name }}" maxlength="100" required>
+            <button class="btn btn-sm" type="submit">Rename</button>
+          </form>
+          <form method="post" action="/categories/{{ category.id }}/delete" data-confirm="Delete the category {{ category.name }}? Its feeds stay subscribed.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="icon-btn size-8" type="submit" aria-label="Delete {{ category.name }}" title="Delete">✕</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="/categories" class="flex gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="sr-only" for="new-category">New category</label>
+        <input class="input py-1" id="new-category" name="name" placeholder="New category" maxlength="100" required>
+        <button class="btn btn-sm" type="submit">Add</button>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="filters-title">
+      <h2 id="filters-title" class="mb-1 text-lg font-semibold">Filter rules</h2>
+      <p class="mb-4 text-sm text-muted">Mark new entries read or star them when they contain a phrase.</p>
+      {% if filters | length > 0 %}
+      <ul class="mb-4 space-y-2 text-sm">
+        {% for rule in filters %}
+        <li class="flex items-start gap-2">
+          <span class="min-w-0 flex-1">
+            <span class="font-medium">{% if rule.action == "star" %}Star{% else %}Mark read{% endif %}</span>
+            when {% if rule.field == "any" %}the entry{% else %}the {{ rule.field }}{% endif %} contains
+            “<span class="break-words">{{ rule.pattern }}</span>”
+            <span class="text-muted">· {% if rule.scope %}{{ rule.scope }}{% else %}all feeds{% endif %}</span>
+          </span>
+          <form method="post" action="/filters/{{ rule.id }}/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="icon-btn size-7" type="submit" aria-label="Remove filter “{{ rule.pattern }}”" title="Remove">✕</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="/filters" class="space-y-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="label" for="filter-action">Action</label>
+            <select class="input" id="filter-action" name="action">
+              <option value="mark_read">Mark read</option>
+              <option value="star">Star</option>
+            </select>
+          </div>
+          <div>
+            <label class="label" for="filter-field">When</label>
+            <select class="input" id="filter-field" name="field">
+              <option value="any">Anything</option>
+              <option value="title">Title</option>
+              <option value="author">Author</option>
+              <option value="content">Content</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="label" for="filter-pattern">contains</label>
+          <input class="input" id="filter-pattern" name="pattern" maxlength="200" placeholder="e.g. sponsored" required>
+        </div>
+        <div>
+          <label class="label" for="filter-scope">In</label>
+          <select class="input" id="filter-scope" name="scope">
+            <option value="all">All feeds</option>
+            {% if categories | length > 0 %}<optgroup label="Categories">{% for category in categories %}<option value="category:{{ category.id }}">{{ category.name }}</option>{% endfor %}</optgroup>{% endif %}
+            {% if subscriptions | length > 0 %}<optgroup label="Feeds">{% for feed in subscriptions %}<option value="feed:{{ feed.feed_id }}">{{ feed.title }}</option>{% endfor %}</optgroup>{% endif %}
+          </select>
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" class="accent-accent" name="apply_now" checked>
+          Also apply to current unread entries
+        </label>
+        <button class="btn" type="submit">Add filter</button>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="opml-title">
+      <h2 id="opml-title" class="mb-1 text-lg font-semibold">Import &amp; export</h2>
+      <p class="mb-4 text-sm text-muted">Move subscriptions between readers with OPML files.</p>
+      <form method="post" action="/import" enctype="multipart/form-data" class="space-y-3" data-busy="Importing…">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="label" for="opml-file">OPML file</label>
+        <input class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-sunken file:px-3 file:py-2 file:text-sm" id="opml-file" name="opml" type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml" required>
+        <button class="btn" type="submit">Import</button>
+      </form>
+      <a class="btn mt-3 w-full" href="/export.opml" download>Export subscriptions</a>
+
+      <div class="mt-5 border-t border-line pt-4">
+        <h3 class="mb-1 font-semibold">Import from FreshRSS</h3>
+        <p class="mb-3 text-sm text-muted">In FreshRSS, open <em>Import / export</em>, tick the OPML list, the starred and labelled articles and the feeds' articles, and export. Upload the ZIP here: feeds, categories, read state, stars and labels come along.</p>
+        <form method="post" action="/import/freshrss" enctype="multipart/form-data" class="space-y-2" data-busy="Uploading…">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent" name="read_state" checked> Entries with their read / unread state</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent" name="starred_labels" checked> Starred entries and labels</label>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent" name="settings" checked> Full-article settings and auto-read filters</label>
+          <label class="label mt-2" for="freshrss-file">FreshRSS export</label>
+          <input class="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-sunken file:px-3 file:py-2 file:text-sm" id="freshrss-file" name="export" type="file" accept=".zip,.opml,.xml,.json,application/zip" required>
+          <button class="btn" type="submit">Import</button>
+        </form>
+        {% if import_job | default(value="") %}{% include "fragments/import_job.html" %}{% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock content %}

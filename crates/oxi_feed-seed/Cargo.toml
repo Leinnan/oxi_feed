@@ -1,0 +1,15 @@
+[package]
+name = "oxi_feed-seed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Fills an oxi_feed database with a large, realistic dataset for performance work"
+publish = false
+
+[dependencies]
+oxi_feed = { path = "../.." }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

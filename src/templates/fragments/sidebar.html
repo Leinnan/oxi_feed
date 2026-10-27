@@ -1,0 +1,54 @@
+<nav class="space-y-4 p-3 text-sm" aria-label="Subscriptions" data-total-unread="{{ sidebar.total_unread }}">
+  <div class="space-y-0.5">
+    <a class="side-link {% if stream.kind | default(value="") == "all" %}is-active{% endif %}" href="/">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
+      <span class="flex-1">All articles</span>
+      {% if sidebar.total_unread > 0 %}<span class="badge">{{ sidebar.total_unread }}</span>{% endif %}
+    </a>
+    <a class="side-link {% if stream.kind | default(value="") == "starred" %}is-active{% endif %}" href="/starred">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
+      <span class="flex-1">Starred</span>
+      {% if sidebar.starred > 0 %}<span class="badge">{{ sidebar.starred }}</span>{% endif %}
+    </a>
+  </div>
+
+  {% for category in sidebar.categories %}
+  <details class="group" open data-category="{{ category.id }}">
+    <summary class="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted hover:bg-sunken">
+      <svg class="transition-transform group-open:rotate-90" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      <a href="/categories/{{ category.id }}" class="flex-1 truncate hover:text-ink {% if stream.kind | default(value="") == "category" and stream.id == category.id %}text-accent{% endif %}">{{ category.name }}</a>
+      {% if category.unread > 0 %}<span class="badge">{{ category.unread }}</span>{% endif %}
+    </summary>
+    <div class="mt-0.5 space-y-0.5">
+      {% for feed in category.feeds %}{% include "fragments/sidebar_feed.html" %}{% endfor %}
+    </div>
+  </details>
+  {% endfor %}
+
+  {% if sidebar.uncategorized | length > 0 %}
+  <div class="space-y-0.5">
+    {% if sidebar.categories | length > 0 %}<p class="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted">Uncategorized</p>{% endif %}
+    {% for feed in sidebar.uncategorized %}{% include "fragments/sidebar_feed.html" %}{% endfor %}
+  </div>
+  {% endif %}
+
+  {% if sidebar.tags | length > 0 %}
+  <div class="space-y-0.5">
+    <p class="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted">Labels</p>
+    {% for tag in sidebar.tags %}
+    <a class="side-link {% if stream.kind | default(value="") == "tag" and stream.id == tag.id %}is-active{% endif %}" href="/tags/{{ tag.id }}">
+      <svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+      <span class="min-w-0 flex-1 truncate">{{ tag.name }}</span>
+      {% if tag.total > 0 %}<span class="badge">{{ tag.total }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if sidebar.categories | length == 0 and sidebar.uncategorized | length == 0 %}
+  <div class="rounded-lg border border-dashed border-line p-4 text-center text-muted">
+    <p class="mb-3">No subscriptions yet.</p>
+    <a class="btn-primary btn-sm" href="/subscriptions">Add a feed</a>
+  </div>
+  {% endif %}
+</nav>

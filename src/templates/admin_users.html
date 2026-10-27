@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="mb-6 text-2xl font-semibold tracking-tight">Users</h1>
+<section class="card mb-6" aria-labelledby="new-user-title">
+  <h2 id="new-user-title" class="mb-4 text-lg font-semibold">Add a user</h2>
+  <form method="post" action="/admin/users" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label class="label" for="new-username">Username</label>
+      <input class="input" id="new-username" name="username" required maxlength="64" autocomplete="off">
+    </div>
+    <div>
+      <label class="label" for="new-display">Display name</label>
+      <input class="input" id="new-display" name="display_name" maxlength="100" autocomplete="off">
+    </div>
+    <div>
+      <label class="label" for="new-password">Initial password</label>
+      <input class="input" id="new-password" name="password" type="password" minlength="8" required autocomplete="new-password">
+    </div>
+    <div class="flex items-center gap-4">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="accent-accent" name="is_admin"> Admin</label>
+      <button class="btn-primary ml-auto" type="submit">Create</button>
+    </div>
+  </form>
+</section>
+
+<div class="card overflow-x-auto p-0">
+  <table class="table">
+    <thead>
+      <tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Feeds</th><th scope="col">Created</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+    </thead>
+    <tbody>
+      {% for row in users %}
+      <tr class="{% if not row.is_active %}opacity-60{% endif %}">
+        <td><div class="font-medium">{{ row.display_name }}</div><div class="text-xs text-muted">{{ row.username }}{% if not row.is_active %} · disabled{% endif %}</div></td>
+        <td>{% if row.is_admin %}Admin{% else %}Reader{% endif %}</td>
+        <td class="tabular-nums">{{ row.subscriptions }}</td>
+        <td class="whitespace-nowrap text-muted"><time datetime="{{ row.created_at | iso }}">{{ row.created_at | utc }}</time></td>
+        <td>
+          <div class="flex flex-wrap justify-end gap-2">
+            {% if row.id != user.id %}
+            <form method="post" action="/admin/users/{{ row.id }}/active"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">{% if row.is_active %}Disable{% else %}Enable{% endif %}</button></form>
+            <form method="post" action="/admin/users/{{ row.id }}/admin"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">{% if row.is_admin %}Revoke admin{% else %}Make admin{% endif %}</button></form>
+            {% endif %}
+            <details class="relative">
+              <summary class="btn btn-sm cursor-pointer list-none">Reset password</summary>
+              <form method="post" action="/admin/users/{{ row.id }}/password" class="absolute right-0 z-10 mt-2 flex w-64 gap-2 rounded-lg border border-line bg-panel p-3 shadow-lg">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="sr-only" for="reset-{{ row.id }}">New password for {{ row.username }}</label>
+                <input class="input" id="reset-{{ row.id }}" name="password" type="password" minlength="8" required autocomplete="new-password">
+                <button class="btn-primary btn-sm" type="submit">Set</button>
+              </form>
+            </details>
+            {% if row.id != user.id %}
+            <form method="post" action="/admin/users/{{ row.id }}/delete" data-confirm="Delete {{ row.username }} and all their subscriptions?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn-danger btn-sm" type="submit">Delete</button></form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock content %}

@@ -1,0 +1,516 @@
+// oxi_feed client behaviour: htmx CSRF header, toasts, reader selection and
+// keyboard shortcuts, mobile panes and history, sidebar state, theme cycle,
+// busy forms, list filters and confirmations. No dependencies besides htmx.
+(function () {
+  "use strict";
+
+  var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+  var csrfToken = csrfMeta ? csrfMeta.getAttribute("content") : "";
+  var root = document.documentElement;
+
+  function store(key, value) {
+    try {
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, value);
+    } catch (_) {}
+  }
+  function load(key) {
+    try { return window.localStorage.getItem(key); } catch (_) { return null; }
+  }
+
+  // Every htmx request carries the session CSRF token.
+  document.addEventListener("htmx:configRequest", function (event) {
+    if (csrfToken) event.detail.headers["X-CSRF-Token"] = csrfToken;
+  });
+
+  // ---------------------------------------------------------------- toasts
+
+  var toasts = document.getElementById("toasts");
+  function dismiss(toast) {
+    if (!toast || !toast.parentNode) return;
+    toast.classList.add("is-leaving");
+    window.setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 200);
+  }
+  function arm(toast) {
+    window.setTimeout(function () { dismiss(toast); }, 5000);
+  }
+  function showToast(kind, message) {
+    if (!toasts || !message) return;
+    var toast = document.createElement("div");
+    toast.className = "toast toast-" + (kind || "info");
+    toast.setAttribute("data-toast", "");
+    var text = document.createElement("span");
+    text.className = "min-w-0 flex-1";
+    text.textContent = message;
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.setAttribute("data-toast-close", "");
+    close.setAttribute("aria-label", "Dismiss");
+    close.textContent = "✕";
+    toast.appendChild(text);
+    toast.appendChild(close);
+    toasts.appendChild(toast);
+    arm(toast);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("[data-toast]"), arm);
+  document.addEventListener("click", function (event) {
+    var close = event.target.closest("[data-toast-close]");
+    if (close) dismiss(close.closest("[data-toast]"));
+  });
+  // Raised by `HX-Trigger: {"toast": {...}}` responses.
+  document.body.addEventListener("toast", function (event) {
+    var detail = event.detail || {};
+    showToast(detail.kind, detail.message);
+  });
+  document.addEventListener("htmx:responseError", function (event) {
+    var status = event.detail.xhr ? event.detail.xhr.status : 0;
+    showToast("danger", status === 403 ? "Your session expired — reload the page." : "Something went wrong (HTTP " + status + ").");
+  });
+  document.addEventListener("htmx:sendError", function () {
+    showToast("danger", "The server is not reachable.");
+  });
+
+  // --------------------------------------------------------- forms & lists
+
+  // Forms with data-confirm ask before submitting (htmx forms use
+  // hx-confirm instead).
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.getAttribute || form.hasAttribute("hx-post")) return;
+    var message = form.getAttribute("data-confirm");
+    if (message && !window.confirm(message)) event.preventDefault();
+  }, true);
+
+  // Slow forms (autodiscovery, imports) disable their button while waiting.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (event.defaultPrevented || !form.hasAttribute || !form.hasAttribute("data-busy")) return;
+    var button = form.querySelector('button[type="submit"], button:not([type])');
+    if (!button) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    button.textContent = form.getAttribute("data-busy");
+  });
+
+  // Client-side filter over long lists: <input data-filter-list="#list">
+  // matches the list items' data-filter-text.
+  document.addEventListener("input", function (event) {
+    var input = event.target;
+    if (!input.hasAttribute || !input.hasAttribute("data-filter-list")) return;
+    var list = document.querySelector(input.getAttribute("data-filter-list"));
+    if (!list) return;
+    var needle = input.value.trim().toLowerCase();
+    Array.prototype.forEach.call(list.querySelectorAll("[data-filter-text]"), function (item) {
+      item.hidden = needle !== "" && item.getAttribute("data-filter-text").indexOf(needle) < 0;
+    });
+  });
+
+  // ----------------------------------------------------------------- theme
+
+  // Cycles system → light → dark; "system" follows the OS setting.
+  var themeLabels = { system: "system", light: "light", dark: "dark" };
+  function applyTheme(preference) {
+    var dark = preference === "dark" ||
+      (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    root.setAttribute("data-theme", dark ? "dark" : "light");
+    root.setAttribute("data-theme-pref", preference);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-theme-toggle]"), function (button) {
+      var label = "Colour theme: " + themeLabels[preference];
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+    });
+  }
+  applyTheme(root.getAttribute("data-theme-pref") || "system");
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest("[data-theme-toggle]")) return;
+    var current = root.getAttribute("data-theme-pref") || "system";
+    var next = current === "system" ? "light" : current === "light" ? "dark" : "system";
+    store("oxi-feed-theme", next === "system" ? null : next);
+    applyTheme(next);
+  });
+  try {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
+      if ((root.getAttribute("data-theme-pref") || "system") === "system") applyTheme("system");
+    });
+  } catch (_) {}
+
+  // ---------------------------------------------------- header & sidebar
+
+  var mobileSearch = document.getElementById("mobile-search");
+  function openMobileSearch() {
+    if (!mobileSearch) return false;
+    mobileSearch.hidden = false;
+    var toggle = document.querySelector("[data-search-toggle]");
+    if (toggle) toggle.setAttribute("aria-expanded", "true");
+    var input = mobileSearch.querySelector("input");
+    if (input) input.focus();
+    return true;
+  }
+  document.addEventListener("click", function (event) {
+    if (!event.target.closest("[data-search-toggle]") || !mobileSearch) return;
+    if (mobileSearch.hidden) openMobileSearch();
+    else {
+      mobileSearch.hidden = true;
+      event.target.closest("[data-search-toggle]").setAttribute("aria-expanded", "false");
+    }
+  });
+
+  var sidebar = document.getElementById("sidebar");
+  var backdrop = document.querySelector("[data-sidebar-backdrop]");
+  function setSidebar(open) {
+    if (!sidebar) return;
+    sidebar.classList.toggle("-translate-x-full", !open);
+    if (backdrop) backdrop.classList.toggle("hidden", !open);
+    var toggle = document.querySelector("[data-sidebar-toggle]");
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-sidebar-toggle]")) {
+      setSidebar(sidebar && sidebar.classList.contains("-translate-x-full"));
+    } else if (event.target.closest("[data-sidebar-backdrop]")) {
+      setSidebar(false);
+    }
+  });
+
+  // Collapsed categories survive sidebar refreshes and reloads.
+  var COLLAPSED = "oxi-feed-collapsed";
+  function collapsed() {
+    var raw = load(COLLAPSED);
+    return raw ? raw.split(",") : [];
+  }
+  function restoreSidebar() {
+    if (!sidebar) return;
+    var closed = collapsed();
+    Array.prototype.forEach.call(sidebar.querySelectorAll("details[data-category]"), function (details) {
+      details.open = closed.indexOf(details.getAttribute("data-category")) < 0;
+    });
+    var nav = sidebar.querySelector("[data-total-unread]");
+    if (nav) {
+      var total = parseInt(nav.getAttribute("data-total-unread"), 10) || 0;
+      var base = document.title.replace(/^\(\d+\) /, "");
+      document.title = (total > 0 ? "(" + total + ") " : "") + base;
+    }
+  }
+  document.addEventListener("toggle", function (event) {
+    var details = event.target;
+    if (!details.matches || !details.matches("#sidebar details[data-category]")) return;
+    var id = details.getAttribute("data-category");
+    var closed = collapsed().filter(function (other) { return other !== id; });
+    if (!details.open) closed.push(id);
+    store(COLLAPSED, closed.length ? closed.join(",") : null);
+  }, true);
+  var sidebarScroll = 0;
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.target === sidebar) sidebarScroll = sidebar.scrollTop;
+  });
+  document.addEventListener("htmx:afterSwap", function (event) {
+    if (event.detail.target === sidebar) {
+      restoreSidebar();
+      sidebar.scrollTop = sidebarScroll;
+    }
+  });
+  restoreSidebar();
+
+  // Shortcuts dialog.
+  var shortcuts = document.getElementById("shortcuts");
+  function toggleShortcuts() {
+    if (!shortcuts || typeof shortcuts.showModal !== "function") return;
+    if (shortcuts.open) shortcuts.close();
+    else shortcuts.showModal();
+  }
+
+  // ---------------------------------------------------------------- reader
+
+  var list = document.getElementById("entry-list");
+  var pane = document.getElementById("entry-pane");
+  var overlay = window.matchMedia("(max-width: 1023px)");
+
+  function items() {
+    return list ? Array.prototype.slice.call(list.querySelectorAll(".entry-item")) : [];
+  }
+  // Id of the selected entry: list items are replaced by out-of-band swaps,
+  // so the selection is re-applied after every htmx update.
+  var selectedId = null;
+  function selected() {
+    return list ? list.querySelector(".entry-item.is-selected") : null;
+  }
+  function markSelected() {
+    if (!list || !selectedId) return;
+    items().forEach(function (other) {
+      other.classList.toggle("is-selected", other.getAttribute("data-entry-id") === selectedId);
+    });
+  }
+  function select(item, open) {
+    if (!item) return;
+    selectedId = item.getAttribute("data-entry-id");
+    markSelected();
+    item.scrollIntoView({ block: "nearest" });
+    if (open) htmx.trigger(item, "click");
+  }
+  function paneOpen() {
+    return pane && !pane.classList.contains("hidden");
+  }
+
+  // On phones the entry pane covers the list: opening it pushes a history
+  // entry so Back (or the swipe gesture) closes it again.
+  var pushedPane = false;
+  function showPane(show) {
+    if (!pane) return;
+    pane.classList.toggle("hidden", !show);
+    if (!show) {
+      var item = selected();
+      if (item && overlay.matches) item.focus({ preventScroll: true });
+    }
+  }
+  function closePane() {
+    if (pushedPane) history.back(); // popstate hides the pane
+    else showPane(false);
+  }
+  window.addEventListener("popstate", function () {
+    if (pushedPane) {
+      pushedPane = false;
+      showPane(false);
+    }
+  });
+
+  function move(step) {
+    var all = items();
+    if (!all.length) return;
+    var index = all.indexOf(selected());
+    if (index === all.length - 1 && step > 0) {
+      // At the end: load the next page, then continue.
+      var more = list.querySelector("[data-load-more]");
+      if (more) {
+        list.addEventListener("htmx:afterSettle", function next() {
+          list.removeEventListener("htmx:afterSettle", next);
+          move(step);
+        });
+        htmx.trigger(more, "load-more");
+      }
+      return;
+    }
+    var target = index < 0 ? all[0] : all[Math.min(Math.max(index + step, 0), all.length - 1)];
+    if (target !== all[index]) select(target, true);
+  }
+  function clickInPane(selector) {
+    var button = pane && pane.querySelector(selector);
+    if (button) button.click();
+  }
+  function stepFeed(step) {
+    if (!sidebar) return;
+    var links = Array.prototype.slice.call(sidebar.querySelectorAll("a.side-link[href^='/feeds/']"));
+    if (!links.length) return;
+    var index = links.findIndex(function (link) { return link.classList.contains("is-active"); });
+    var target = index < 0 ? links[step > 0 ? 0 : links.length - 1] : links[index + step];
+    if (target) window.location.href = target.href;
+  }
+
+  // Called whenever new entry content is in the pane (htmx swap or a
+  // prefetched copy).
+  function paneSwapped() {
+    var wasOpen = paneOpen();
+    showPane(true);
+    pane.scrollTop = 0;
+    var open = pane.querySelector("[data-open-entry]");
+    if (!open) return;
+    var id = open.getAttribute("data-open-entry");
+    selectedId = id;
+    markSelected();
+    if (overlay.matches) {
+      if (!pushedPane) {
+        history.pushState({ entry: id }, "", "#entry-" + id);
+        pushedPane = true;
+      } else if (wasOpen) {
+        history.replaceState({ entry: id }, "", "#entry-" + id);
+      }
+      var heading = pane.querySelector("[data-entry-heading]");
+      if (heading) heading.focus({ preventScroll: true });
+    }
+    // Keyboard reading moves forward: have the next entry ready.
+    var all = items();
+    var next = all[all.indexOf(document.getElementById("item-" + id)) + 1];
+    if (next) prefetch(next.getAttribute("data-entry-id"));
+  }
+
+  // Prefetch: entries hovered in the list (and the one after the open entry)
+  // are fetched without side effects and shown instantly when opened; the
+  // read mark is then a separate request.
+  var PREFETCH_TTL = 60000;
+  var prefetched = new Map();
+  function prefetch(id) {
+    if (!id) return;
+    var cached = prefetched.get(id);
+    if (cached && Date.now() - cached.at < PREFETCH_TTL) return;
+    prefetched.set(id, { at: Date.now(), html: null });
+    fetch("/entries/" + id + "?prefetch=1", { headers: { "HX-Request": "true" }, credentials: "same-origin" })
+      .then(function (response) { return response.ok ? response.text() : null; })
+      .then(function (html) {
+        if (html) prefetched.set(id, { at: Date.now(), html: html });
+        else prefetched.delete(id);
+        if (prefetched.size > 30) prefetched.delete(prefetched.keys().next().value);
+      })
+      .catch(function () { prefetched.delete(id); });
+  }
+  function takePrefetched(id) {
+    var cached = prefetched.get(id);
+    prefetched.delete(id);
+    return cached && cached.html && Date.now() - cached.at < PREFETCH_TTL ? cached.html : null;
+  }
+  function showPrefetched(item, html) {
+    pane.innerHTML = html;
+    htmx.process(pane);
+    paneSwapped();
+    if (list.getAttribute("data-mark-on-open") === "1" && item.classList.contains("is-unread")) {
+      htmx.ajax("POST", "/entries/" + item.getAttribute("data-entry-id") + "/read", {
+        target: "#entry-actions", swap: "innerHTML", values: { value: "1" },
+      });
+    }
+  }
+
+  // Mark read on scroll: unread entries that leave the top of the list are
+  // marked read in small batches.
+  var scrollQueue = [];
+  var scrollTimer = null;
+  var observed = new WeakSet();
+  var observer = null;
+  function flushScrollQueue() {
+    scrollTimer = null;
+    if (!scrollQueue.length) return;
+    var ids = scrollQueue.splice(0, scrollQueue.length);
+    var body = new URLSearchParams({ ids: ids.join(",") });
+    fetch("/entries/mark-read", {
+      method: "POST", body: body, credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrfToken, "HX-Request": "true" },
+    }).then(function (response) {
+      if (response.ok) htmx.trigger(document.body, "counts-changed");
+    }).catch(function () {});
+  }
+  function observeItems() {
+    if (!observer) return;
+    items().forEach(function (item) {
+      if (!observed.has(item)) { observed.add(item); observer.observe(item); }
+    });
+  }
+
+  if (list && pane) {
+    if (list.getAttribute("data-mark-on-scroll") === "1" && "IntersectionObserver" in window) {
+      observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var item = entry.target;
+          var top = entry.rootBounds ? entry.rootBounds.top : list.getBoundingClientRect().top;
+          if (entry.isIntersecting || entry.boundingClientRect.bottom > top) return;
+          if (!item.classList.contains("is-unread")) return;
+          item.classList.remove("is-unread");
+          var dot = item.querySelector(".bg-accent.rounded-full");
+          if (dot) dot.remove();
+          scrollQueue.push(item.getAttribute("data-entry-id"));
+          prefetched.delete(item.getAttribute("data-entry-id"));
+          if (!scrollTimer) scrollTimer = window.setTimeout(flushScrollQueue, 800);
+        });
+      }, { root: list, threshold: 0 });
+      observeItems();
+      window.addEventListener("pagehide", flushScrollQueue);
+    }
+    var hoverTimer = null;
+    var hovered = null;
+    // Tracked by entry id: out-of-band swaps replace the hovered element.
+    list.addEventListener("mouseover", function (event) {
+      var item = event.target.closest(".entry-item");
+      var id = item ? item.getAttribute("data-entry-id") : null;
+      if (id === hovered) return;
+      hovered = id;
+      window.clearTimeout(hoverTimer);
+      if (id && id !== selectedId) hoverTimer = window.setTimeout(function () { prefetch(id); }, 120);
+    });
+    document.addEventListener("htmx:beforeRequest", function (event) {
+      var elt = event.detail.elt;
+      var path = event.detail.requestConfig ? event.detail.requestConfig.path : "";
+      if (elt && elt.classList && elt.classList.contains("entry-item") && event.detail.requestConfig.verb === "get") {
+        var html = takePrefetched(elt.getAttribute("data-entry-id"));
+        if (html) {
+          event.preventDefault();
+          showPrefetched(elt, html);
+          return;
+        }
+      }
+      // Any change to an entry (or a list) makes cached copies stale.
+      var changed = /^\/entries\/(\d+)\//.exec(path || "");
+      if (changed) prefetched.delete(changed[1]);
+      else if (path === "/mark-read") prefetched.clear();
+    });
+    document.addEventListener("htmx:afterSettle", observeItems);
+    list.addEventListener("click", function (event) {
+      var item = event.target.closest(".entry-item");
+      if (item) select(item, false);
+    });
+    list.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && event.target.classList.contains("entry-item")) {
+        htmx.trigger(event.target, "click");
+      }
+    });
+    document.addEventListener("htmx:beforeRequest", function (event) {
+      var elt = event.detail.elt;
+      if (event.defaultPrevented) return; // served from the prefetch cache
+      if (elt && elt.classList && elt.classList.contains("entry-item")) elt.setAttribute("aria-busy", "true");
+    });
+    document.addEventListener("htmx:afterRequest", function (event) {
+      var elt = event.detail.elt;
+      if (elt && elt.removeAttribute) elt.removeAttribute("aria-busy");
+    });
+    document.addEventListener("htmx:afterSwap", function (event) {
+      if (event.detail.target === pane) paneSwapped();
+    });
+    document.addEventListener("htmx:afterSettle", markSelected);
+    pane.addEventListener("click", function (event) {
+      if (event.target.closest("[data-close-pane]")) closePane();
+      var step = event.target.closest("[data-entry-step]");
+      if (step) move(parseInt(step.getAttribute("data-entry-step"), 10));
+    });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    var tag = (event.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || event.target.isContentEditable) {
+      if (event.key === "Escape") event.target.blur();
+      return;
+    }
+    if (shortcuts && shortcuts.open) return; // the dialog handles Esc itself
+    switch (event.key) {
+      case "?": toggleShortcuts(); break;
+      case "/": {
+        var search = document.querySelector("[data-search-input]");
+        if (search && search.offsetParent !== null) search.focus();
+        else if (!openMobileSearch()) return;
+        break;
+      }
+      case "r": window.location.reload(); break;
+      case "J": stepFeed(1); break;
+      case "K": stepFeed(-1); break;
+      default: {
+        if (!list || !pane) return;
+        switch (event.key) {
+          case "j": case "n": move(1); break;
+          case "k": case "p": move(-1); break;
+          case "s": clickInPane("[data-toggle-star]"); break;
+          case "m": clickInPane("[data-toggle-read]"); break;
+          case "f": clickInPane("[data-toggle-full]"); break;
+          case "v": case "o": {
+            var link = pane.querySelector("[data-open-original]");
+            if (link) window.open(link.href, "_blank", "noopener");
+            break;
+          }
+          case "A": {
+            var markAll = document.querySelector("[data-mark-all]");
+            if (markAll) markAll.click();
+            break;
+          }
+          case "Escape": if (paneOpen() && overlay.matches) closePane(); else return; break;
+          default: return;
+        }
+      }
+    }
+    event.preventDefault();
+  });
+})();

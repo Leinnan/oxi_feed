@@ -1,0 +1,6 @@
+<a class="side-link {% if stream.kind | default(value="") == "feed" and stream.id == feed.feed_id %}is-active{% endif %} {% if feed.error_count >= 3 %}has-error{% endif %}" href="/feeds/{{ feed.feed_id }}" title="{% if feed.last_error %}Failing: {{ feed.last_error }}{% else %}{{ feed.url }}{% endif %}"{% if stream.kind | default(value="") == "feed" and stream.id == feed.feed_id %} aria-current="page"{% endif %}>
+  {% if feed.icon_version %}<img class="size-4 shrink-0 rounded-sm" src="/feeds/{{ feed.feed_id }}/icon?v={{ feed.icon_version }}" alt="" width="16" height="16" loading="lazy">{% else %}<span class="flex size-4 shrink-0 items-center justify-center rounded bg-sunken text-[0.6rem] font-bold uppercase text-muted" aria-hidden="true">{{ feed.title | truncate(length=1, end="") }}</span>{% endif %}
+  <span class="min-w-0 flex-1 truncate">{{ feed.title }}</span>
+  {% if feed.error_count >= 3 %}<svg class="shrink-0" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="Failing"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>{% endif %}
+  {% if feed.unread > 0 %}<span class="badge">{{ feed.unread }}</span>{% endif %}
+</a>

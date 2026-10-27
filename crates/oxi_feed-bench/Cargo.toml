@@ -1,0 +1,47 @@
+[package]
+name = "oxi_feed-bench"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Benchmarks, load test and allocation profiles for oxi_feed"
+publish = false
+
+[features]
+# Count allocations with dhat (`oxi_feed-bench alloc`).
+dhat = ["dep:dhat"]
+
+[dependencies]
+axum = "0.8"
+blake3 = "1"
+dhat = { version = "0.3", optional = true }
+http-body-util = "0.1"
+oxi_feed = { path = "../.." }
+oxi_feed-seed = { path = "../oxi_feed-seed" }
+reqwest = { version = "0.13", default-features = false }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+wiremock = "0.6"
+
+# Only the criterion targets take criterion flags.
+[lib]
+bench = false
+
+[[bin]]
+name = "oxi_feed-bench"
+bench = false
+
+[dev-dependencies]
+criterion = { version = "0.8", features = ["async_tokio", "html_reports"] }
+
+[[bench]]
+name = "engine"
+harness = false
+
+[[bench]]
+name = "requests"
+harness = false
+
+[lints]
+workspace = true

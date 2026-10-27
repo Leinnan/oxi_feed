@@ -1,0 +1,87 @@
+[package]
+name = "oxi_feed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A self-hosted, multi-user RSS/Atom feed reader with a Google Reader compatible API"
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["crates/.gitkeep"]
+
+[dependencies]
+ammonia = "4.2.0"
+argon2 = "0.6"
+axum = { version = "0.8", features = ["form", "json", "multipart"] }
+base64 = "0.23"
+blake3 = "1"
+brotli = "9"
+dom_smoothie = "0.18"
+dotenvy = "0.15"
+encoding_rs = "0.8"
+feed-rs = "3"
+flate2 = "1"
+form_urlencoded = "1"
+hmac = "0.13"
+html5ever = "0.40"
+httpdate = "1"
+include_dir = "0.7"
+libsqlite3-sys = { version = "0.37", features = ["bundled"] }
+quick-xml = "0.41"
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "charset", "gzip", "brotli", "deflate", "stream"] }
+scraper = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+sha1 = "0.11"
+sha2 = "0.11"
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "migrate"] }
+subtle = "2.6"
+tera = { version = "2", features = ["glob_fs"] }
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "fs", "io-util"] }
+tower-cookies = "0.11"
+tower-http = { version = "0.6", features = ["compression-gzip", "compression-br"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+wiremock = "0.6"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Shipping profile: abort on panic for a smaller binary. Do not build tests
+# with this profile: the test harness requires unwinding.
+[profile.dist]
+inherits = "release"
+panic = "abort"
+lto = "thin"
+
+# Workspace-wide lint policy, inherited by every member through
+# `[lints] workspace = true`. Panics are denied in production code; test
+# modules carry narrowly scoped allowances.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Performance lints outside the pedantic group.
+redundant_clone = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[lints]
+workspace = true

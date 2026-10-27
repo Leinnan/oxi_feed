@@ -1,0 +1,10 @@
+{# Toast region: server flashes render here; htmx responses add toasts through
+   an HX-Trigger "toast" event (see app.js). Fixed, so it never shifts layout. #}
+<div id="toasts" class="toast-region" role="status" aria-live="polite">
+  {% if flash_message | default(value="") %}
+  <div class="toast toast-{{ flash_type | default(value="info") }}" data-toast>
+    <span class="min-w-0 flex-1">{{ flash_message }}</span>
+    <button type="button" class="toast-close" data-toast-close aria-label="Dismiss">✕</button>
+  </div>
+  {% endif %}
+</div>

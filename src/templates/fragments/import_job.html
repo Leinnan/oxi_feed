@@ -1,0 +1,28 @@
+{% set job = import_job %}
+<div id="import-job" class="mt-4 rounded-lg border border-line bg-sunken p-3 text-sm"
+  {% if job.status == "running" %}hx-get="/import/jobs/{{ job.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+  role="status" aria-live="polite">
+  <p class="mb-2 font-medium">
+    {% if job.status == "running" %}Importing from FreshRSS…
+    {% elif job.status == "done" %}FreshRSS import finished
+    {% else %}FreshRSS import failed{% endif %}
+  </p>
+  {% if job.error %}<p class="mb-2 text-danger">{{ job.error }}</p>{% endif %}
+  {% set c = job.counters %}
+  <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
+    <dt class="text-muted">Feeds added / already followed</dt><dd class="tabular-nums">{{ c.feeds_added }} / {{ c.feeds_existing }}</dd>
+    <dt class="text-muted">Entries imported / already stored</dt><dd class="tabular-nums">{{ c.entries_imported }} / {{ c.entries_matched }}</dd>
+    <dt class="text-muted">Marked read</dt><dd class="tabular-nums">{{ c.marked_read }}</dd>
+    <dt class="text-muted">Starred · labels</dt><dd class="tabular-nums">{{ c.starred }} · {{ c.labelled }}</dd>
+    <dt class="text-muted">Filters converted / skipped</dt><dd class="tabular-nums">{{ c.filters_converted }} / {{ c.filters_skipped }}</dd>
+    {% if c.feeds_muted > 0 %}<dt class="text-muted">Muted in FreshRSS (now followed)</dt><dd class="tabular-nums">{{ c.feeds_muted }}</dd>{% endif %}
+    {% if c.items_skipped > 0 %}<dt class="text-muted">Entries skipped (no feed or link)</dt><dd class="tabular-nums">{{ c.items_skipped }}</dd>{% endif %}
+    {% if c.ignored_files > 0 %}<dt class="text-muted">Other files ignored</dt><dd class="tabular-nums">{{ c.ignored_files }}</dd>{% endif %}
+  </dl>
+  {% if job.notes | length > 0 %}
+  <details class="mt-2 text-xs">
+    <summary class="cursor-pointer text-muted">{{ job.notes | length }} note{% if job.notes | length != 1 %}s{% endif %}</summary>
+    <ul class="mt-1 list-disc space-y-0.5 pl-5">{% for note in job.notes %}<li class="break-words">{{ note }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</div>

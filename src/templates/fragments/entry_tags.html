@@ -1,0 +1,12 @@
+<div id="entry-tags" class="flex flex-wrap items-center gap-1.5 text-xs">
+  {% for tag in entry_tags | default(value=[]) %}
+  <span class="inline-flex items-center gap-1 rounded-full bg-sunken py-0.5 pl-2.5 pr-1">
+    <a class="hover:text-accent" href="/tags/{{ tag.id }}">{{ tag.name }}</a>
+    <button type="button" class="rounded-full px-1 text-muted hover:text-ink" hx-post="/entries/{{ entry.id }}/tags/{{ tag.id }}/delete" hx-target="#entry-tags" hx-swap="outerHTML" aria-label="Remove label {{ tag.name }}">✕</button>
+  </span>
+  {% endfor %}
+  <form class="inline-flex" hx-post="/entries/{{ entry.id }}/tags" hx-target="#entry-tags" hx-swap="outerHTML">
+    <label class="sr-only" for="add-tag-{{ entry.id }}">Add a label</label>
+    <input id="add-tag-{{ entry.id }}" class="w-28 rounded-full border border-dashed border-line bg-transparent px-2.5 py-0.5 text-xs placeholder:text-muted focus:border-accent focus:outline-none" name="name" placeholder="+ Label" maxlength="100" required autocomplete="off">
+  </form>
+</div>

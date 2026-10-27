@@ -1,0 +1,10 @@
+{% for entry in entries %}{% include "fragments/entry_item.html" %}{% endfor %}
+{% if next_cursor %}
+<div class="flex justify-center p-4" data-load-more hx-get="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;cursor={{ next_cursor }}&amp;fragment=items" hx-trigger="revealed, load-more" hx-swap="outerHTML">
+  <span class="text-sm text-muted">Loading more…</span>
+</div>
+{% elif entries | length == 0 and not next_cursor %}
+<div class="p-10 text-center text-sm text-muted" data-empty-list>
+  {% if stream.kind == "search" %}No entries match “{{ stream.query }}”.{% elif unread_only %}Nothing unread here. <a class="link" href="{{ stream.path }}?unread=0">Show read entries</a>{% else %}No entries yet.{% endif %}
+</div>
+{% endif %}

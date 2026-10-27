@@ -1,0 +1,6 @@
+<button type="button" class="btn btn-sm" hx-post="/entries/{{ entry.id }}/read" hx-vals='{"value": "{% if entry.is_read %}0{% else %}1{% endif %}"}' hx-target="#entry-actions" hx-swap="innerHTML" data-toggle-read title="Toggle read (m)">
+  {% if entry.is_read %}Mark unread{% else %}Mark read{% endif %}
+</button>
+<button type="button" class="btn btn-sm {% if entry.is_starred %}text-accent{% endif %}" hx-post="/entries/{{ entry.id }}/star" hx-vals='{"value": "{% if entry.is_starred %}0{% else %}1{% endif %}"}' hx-target="#entry-actions" hx-swap="innerHTML" data-toggle-star aria-pressed="{% if entry.is_starred %}true{% else %}false{% endif %}" title="Toggle star (s)">
+  {% if entry.is_starred %}★ Starred{% else %}☆ Star{% endif %}
+</button>

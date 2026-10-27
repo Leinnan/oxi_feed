@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block body %}
+<main id="main" class="flex min-h-screen items-center justify-center px-4 py-10">
+  <div class="w-full max-w-sm">
+    <div class="mb-8 flex flex-col items-center gap-3 text-center">
+      <img src="{{ static_url(name="favicon.svg") }}" alt="" width="48" height="48">
+      <h1 class="text-2xl font-semibold tracking-tight">{{ heading }}</h1>
+      <p class="text-sm text-muted">{{ subheading }}</p>
+    </div>
+    {% include "fragments/flash.html" %}
+    {% if error | default(value="") %}<div class="flash flash-danger mb-4" role="alert">{{ error }}</div>{% endif %}
+    <form method="post" action="{{ action }}" class="card space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token | default(value="") }}">
+      <div>
+        <label class="label" for="username">Username</label>
+        <input class="input" id="username" name="username" value="{{ username | default(value="") }}" autocomplete="username" required autofocus maxlength="64">
+      </div>
+      {% if with_display_name | default(value=false) %}
+      <div>
+        <label class="label" for="display_name">Display name</label>
+        <input class="input" id="display_name" name="display_name" value="{{ display_name | default(value="") }}" maxlength="100">
+      </div>
+      {% endif %}
+      <div>
+        <label class="label" for="password">Password</label>
+        <input class="input" id="password" name="password" type="password" autocomplete="{% if with_display_name | default(value=false) %}new-password{% else %}current-password{% endif %}" required minlength="{% if with_display_name | default(value=false) %}8{% else %}1{% endif %}">
+      </div>
+      <button class="btn-primary w-full" type="submit">{{ submit }}</button>
+    </form>
+    {% if footer_link | default(value="") %}
+    <p class="mt-6 text-center text-sm text-muted"><a class="link" href="{{ footer_link }}">{{ footer_text }}</a></p>
+    {% endif %}
+  </div>
+</main>
+{% endblock body %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block main %}
+<main id="main">
+  <p class="mx-auto max-w-3xl px-5 pt-6 lg:px-10"><a class="link text-sm" href="/feeds/{{ entry.feed_id }}">← {{ entry.feed_title }}</a></p>
+  {% include "fragments/entry.html" %}
+</main>
+{% endblock main %}

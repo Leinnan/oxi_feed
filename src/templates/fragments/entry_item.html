@@ -1,0 +1,13 @@
+<article id="item-{{ entry.id }}" role="listitem" class="entry-item {% if not entry.is_read %}is-unread{% endif %}" {% if oob | default(value=false) %}hx-swap-oob="outerHTML"{% endif %}
+  data-entry-id="{{ entry.id }}" data-url="{{ entry.url | default(value="") }}"
+  hx-get="/entries/{{ entry.id }}" hx-target="#entry-pane" hx-swap="innerHTML" tabindex="0">
+  <div class="mb-1 flex items-center gap-2 text-xs text-muted">
+    {% if not entry.is_read %}<span class="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span class="sr-only">Unread.</span>{% endif %}
+    {% if entry.icon_version %}<img class="size-3.5 shrink-0 rounded-sm" src="/feeds/{{ entry.feed_id }}/icon?v={{ entry.icon_version }}" alt="" width="14" height="14" loading="lazy">{% endif %}
+    <span class="min-w-0 flex-1 truncate">{{ entry.feed_title }}</span>
+    {% if entry.is_starred %}<span class="text-accent" aria-label="Starred">★</span>{% endif %}
+    <time class="shrink-0 tabular-nums" datetime="{{ entry.published_at | iso }}" title="{{ entry.published_at | utc }}">{{ entry.published_at | ago }}</time>
+  </div>
+  <h2 class="entry-title line-clamp-2 text-[0.95rem] leading-snug">{{ entry.title | default(value="(untitled)") }}</h2>
+  {% if entry.summary %}<p class="mt-1 line-clamp-2 text-sm text-muted">{{ entry.summary }}</p>{% endif %}
+</article>
