@@ -14,7 +14,7 @@
 
   {% for category in sidebar.categories %}
   <details class="group" open data-category="{{ category.id }}">
-    <summary class="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted hover:bg-sunken">
+    <summary class="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2 py-1 text-xs coarse:py-2 font-semibold uppercase tracking-wide text-muted hover:bg-sunken">
       <svg class="transition-transform group-open:rotate-90" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
       <a href="/categories/{{ category.id }}" class="flex-1 truncate hover:text-ink {% if stream.kind | default(value="") == "category" and stream.id == category.id %}text-accent{% endif %}">{{ category.name }}</a>
       {% if category.unread > 0 %}<span class="badge">{{ category.unread }}</span>{% endif %}

@@ -215,7 +215,19 @@ async fn listing(
     };
     context.insert("query_prefix", &query_suffix);
     if query.fragment.as_deref() == Some("items") {
-        return render(&state, "fragments/entry_items.html", &context);
+        let Html(mut body) = render(&state, "fragments/entry_items.html", &context)?;
+        // A fresh first page (pull-to-refresh, mark-all) replaces the whole
+        // list: the next mark-all must cover what it shows, so `rendered_at`
+        // moves forward out of band.
+        // Starred lists have no mark-all form to update.
+        if query.cursor.is_none() && view.kind != "starred" {
+            let _ = write!(
+                body,
+                r#"<input type="hidden" name="rendered_at" id="rendered-at" value="{}" hx-swap-oob="true">"#,
+                now()
+            );
+        }
+        return Ok(Html(body));
     }
     context.insert("sidebar", &reader::sidebar(&state.db, user.id).await?);
     render(&state, "reader.html", &context)
@@ -464,20 +476,14 @@ pub async fn mark_read(
         if marked == 1 { "y" } else { "ies" }
     ));
     if headers.contains_key("hx-request") {
-        // htmx: the refreshed list, a fresh `rendered_at` for the next
-        // mark-all (out of band), a toast and a sidebar refresh.
+        // htmx: the refreshed list (with a fresh `rendered_at` for the next
+        // mark-all), a toast and a sidebar refresh.
         let query = ListQuery {
             unread: form.unread,
             fragment: Some("items".into()),
             ..ListQuery::default()
         };
-        let Html(mut body) = listing(ui, state, stream, query).await?;
-        let _ = write!(
-            body,
-            r#"<input type="hidden" name="rendered_at" id="rendered-at" value="{}" hx-swap-oob="true">"#,
-            now()
-        );
-        let mut response = Html(body).into_response();
+        let mut response = listing(ui, state, stream, query).await?.into_response();
         hx_trigger(&mut response, Some(&message), true);
         return Ok(response);
     }

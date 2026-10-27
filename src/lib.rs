@@ -205,6 +205,7 @@ pub fn router(state: AppState) -> Router {
         .merge(
             Router::new()
                 .route("/static/{*path}", get(web::static_asset))
+                .route("/sw.js", get(web::service_worker))
                 .layer(CompressionLayer::new())
                 .layer(from_fn(middleware::security_headers)),
         )

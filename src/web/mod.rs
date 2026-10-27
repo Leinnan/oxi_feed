@@ -87,6 +87,7 @@ pub fn router(import_max_bytes: usize) -> Router<AppState> {
             )),
         )
         .route("/import/jobs/{job_id}", get(subscriptions::import_job))
+        .route("/offline", get(offline))
         .route("/login", get(auth::login_page).post(auth::login))
         .route("/logout", post(auth::logout))
         .route(
@@ -143,6 +144,7 @@ const REQUIRED_TEMPLATES: &[&str] = &[
     "fragments/sidebar.html",
     "fragments/entry_tags.html",
     "fragments/import_job.html",
+    "offline.html",
 ];
 
 /// Short age text: "just now", "5m", "3h", "4d", "6w".
@@ -199,10 +201,7 @@ pub fn load_templates(source: &AssetSource) -> AppResult<Tera> {
     #[allow(clippy::needless_pass_by_value)] // signature required by Tera
     fn static_url(kwargs: Kwargs, _: &TeraState) -> tera::TeraResult<String> {
         let name: &str = kwargs.must_get("name")?;
-        Ok(match assets::static_version(name) {
-            Some(version) => format!("/static/{name}?v={version}"),
-            None => format!("/static/{name}"),
-        })
+        Ok(assets::static_url(name))
     }
 
     let mut tera = Tera::new();
@@ -287,6 +286,30 @@ pub fn hx_trigger(response: &mut Response, toast: Option<&flash::Flash>, counts_
     if let Ok(value) = HeaderValue::from_str(&json) {
         response.headers_mut().insert("hx-trigger", value);
     }
+}
+
+/// Page the service worker shows when a navigation fails. It is cached,
+/// so it carries no session data.
+///
+/// # Errors
+///
+/// Returns a template error when rendering fails.
+pub async fn offline(State(state): State<AppState>) -> AppResult<Html<String>> {
+    render(&state, "offline.html", &Context::new())
+}
+
+/// Serves the service worker from the site root, so its scope covers every
+/// page. `no-cache` makes browsers check for a new version on each visit.
+pub async fn service_worker(State(state): State<AppState>) -> Response {
+    let precache = matches!(state.config.static_dir, AssetSource::Embedded);
+    let mut response = Response::new(Body::from(assets::service_worker(precache)));
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
 }
 
 /// Liveness probe: answers without touching dependencies.

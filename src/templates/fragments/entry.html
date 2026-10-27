@@ -1,22 +1,32 @@
-<article class="mx-auto max-w-3xl px-5 pb-16 pt-4 lg:px-10" data-open-entry="{{ entry.id }}" data-url="{{ entry.url | default(value="") }}">
-  <div class="sticky top-0 z-10 -mx-5 mb-4 flex items-center gap-1 border-b border-line bg-panel/95 px-5 py-2 backdrop-blur lg:-mx-10 lg:bg-surface/95 lg:px-10">
+<article class="mx-auto max-w-3xl px-5 pb-28 pt-4 lg:px-10 lg:pb-16" data-open-entry="{{ entry.id }}" data-url="{{ entry.url | default(value="") }}">
+  {# Below lg this is a bottom bar in thumb reach; from lg a sticky top bar. #}
+  <div class="entry-toolbar fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-1 border-t border-line bg-panel/95 pt-1 pr-[max(0.5rem,env(safe-area-inset-right))] pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur lg:sticky lg:top-0 lg:bottom-auto lg:z-10 lg:-mx-10 lg:mb-4 lg:justify-start lg:border-t-0 lg:border-b lg:bg-surface/95 lg:px-10 lg:py-2">
     <button type="button" class="icon-btn lg:hidden" data-close-pane aria-label="Back to list">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
-    <div id="entry-actions" class="flex items-center gap-1">{% include "fragments/entry_actions.html" %}</div>
-    <div class="ml-auto flex items-center gap-1">
+    <div id="entry-actions" class="contents lg:flex lg:items-center lg:gap-1">{% include "fragments/entry_actions.html" %}</div>
+    <div class="contents lg:ml-auto lg:flex lg:items-center lg:gap-1">
       {% if entry.url %}
       {% if showing_full | default(value=false) %}
-      <button type="button" class="btn btn-sm" hx-get="/entries/{{ entry.id }}?view=feed" hx-target="#entry-pane" hx-swap="innerHTML" title="Show the feed's own content" data-toggle-full>Feed version</button>
+      <button type="button" class="btn btn-sm" hx-get="/entries/{{ entry.id }}?view=feed" hx-target="#entry-pane" hx-swap="innerHTML" title="Show the feed's own content" data-toggle-full>
+        <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
+        <span class="max-sm:sr-only">Feed version</span>
+      </button>
       {% else %}
-      <button type="button" class="btn btn-sm" hx-post="/entries/{{ entry.id }}/full" hx-target="#entry-pane" hx-swap="innerHTML" title="Fetch the article from its page (f)" data-toggle-full>Full article</button>
+      <button type="button" class="btn btn-sm" hx-post="/entries/{{ entry.id }}/full" hx-target="#entry-pane" hx-swap="innerHTML" title="Fetch the article from its page (f)" data-toggle-full>
+        <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></svg>
+        <span class="max-sm:sr-only">Full article</span>
+      </button>
       {% endif %}
-      <a class="btn btn-sm" href="{{ entry.url }}" target="_blank" rel="noopener noreferrer" data-open-original title="Open original (v)"><span class="hidden sm:inline">Open original</span> ↗<span class="sr-only sm:hidden">Open original</span></a>
+      <a class="btn btn-sm" href="{{ entry.url }}" target="_blank" rel="noopener noreferrer" data-open-original title="Open original (v)">
+        <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        <span class="max-sm:sr-only">Open original</span><span class="max-sm:hidden" aria-hidden="true">↗</span>
+      </a>
       {% endif %}
-      <button type="button" class="icon-btn size-8" data-entry-step="-1" aria-label="Previous entry" title="Previous entry (k)">
+      <button type="button" class="icon-btn lg:size-8" data-entry-step="-1" aria-label="Previous entry" title="Previous entry (k)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
       </button>
-      <button type="button" class="icon-btn size-8" data-entry-step="1" aria-label="Next entry" title="Next entry (j)">
+      <button type="button" class="icon-btn lg:size-8" data-entry-step="1" aria-label="Next entry" title="Next entry (j)">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       </button>
     </div>

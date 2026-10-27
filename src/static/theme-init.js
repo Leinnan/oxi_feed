@@ -11,4 +11,7 @@
     (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   document.documentElement.setAttribute("data-theme-pref", preference);
+  // Browser and installed-app chrome match the header (--color-panel).
+  var themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute("content", dark ? "#1b1c1f" : "#ffffff");
 })();

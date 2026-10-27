@@ -1,6 +1,7 @@
 // oxi_feed client behaviour: htmx CSRF header, toasts, reader selection and
-// keyboard shortcuts, mobile panes and history, sidebar state, theme cycle,
-// busy forms, list filters and confirmations. No dependencies besides htmx.
+// keyboard shortcuts, mobile panes and history, touch gestures, sidebar
+// state, theme cycle, busy forms, list filters, confirmations and the
+// service worker. No dependencies besides htmx.
 (function () {
   "use strict";
 
@@ -17,6 +18,18 @@
   function load(key) {
     try { return window.localStorage.getItem(key); } catch (_) { return null; }
   }
+
+  // Installable app with an offline page (see /sw.js).
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function () {});
+    });
+  }
+  // Reload buttons: installed apps have no browser chrome, and the offline
+  // page retries this way.
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-reload]")) window.location.reload();
+  });
 
   // Every htmx request carries the session CSRF token.
   document.addEventListener("htmx:configRequest", function (event) {
@@ -115,6 +128,8 @@
       (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     root.setAttribute("data-theme", dark ? "dark" : "light");
     root.setAttribute("data-theme-pref", preference);
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute("content", dark ? "#1b1c1f" : "#ffffff");
     Array.prototype.forEach.call(document.querySelectorAll("[data-theme-toggle]"), function (button) {
       var label = "Colour theme: " + themeLabels[preference];
       button.setAttribute("aria-label", label);
@@ -525,6 +540,131 @@
       var step = event.target.closest("[data-entry-step]");
       if (step) move(parseInt(step.getAttribute("data-entry-step"), 10));
     });
+  }
+
+  // ----------------------------------------------------------------- touch
+
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function scrollsHorizontally(element, boundary) {
+    for (var node = element; node && node !== boundary; node = node.parentElement) {
+      if (node.scrollWidth > node.clientWidth + 1) {
+        var overflow = window.getComputedStyle(node).overflowX;
+        if (overflow === "auto" || overflow === "scroll") return true;
+      }
+    }
+    return false;
+  }
+
+  // Swiping an open entry sideways on phones steps to the next (left) or
+  // previous (right) entry. The article follows the finger; the toolbar
+  // stays put because it is position: fixed there.
+  var SWIPE_DISTANCE = 80;
+  function setupSwipe() {
+    var swipe = null;
+    function dragArticle(dx, animate) {
+      var article = pane.querySelector("[data-open-entry]");
+      if (!article) return;
+      Array.prototype.forEach.call(article.children, function (child) {
+        if (child.classList.contains("entry-toolbar")) return;
+        child.style.transition = animate ? "transform 150ms ease-out" : "";
+        child.style.transform = dx ? "translateX(" + dx + "px)" : "";
+      });
+    }
+    pane.addEventListener("pointerdown", function (event) {
+      swipe = null;
+      if (event.pointerType !== "touch" || !event.isPrimary || !overlay.matches || !paneOpen()) return;
+      // Screen edges belong to the system back / forward gestures.
+      if (event.clientX < 24 || event.clientX > window.innerWidth - 24) return;
+      if (event.target.closest("pre, table, iframe, video, audio, input, textarea, select, .entry-toolbar")) return;
+      if (scrollsHorizontally(event.target, pane)) return;
+      var selection = window.getSelection ? window.getSelection() : null;
+      if (selection && !selection.isCollapsed) return;
+      swipe = { x: event.clientX, y: event.clientY, at: Date.now(), dx: 0, locked: false };
+    });
+    pane.addEventListener("pointermove", function (event) {
+      if (!swipe || event.pointerType !== "touch") return;
+      var dx = event.clientX - swipe.x;
+      var dy = event.clientY - swipe.y;
+      if (!swipe.locked) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dx) < 1.5 * Math.abs(dy)) { swipe = null; return; } // scrolling
+        swipe.locked = true;
+      }
+      swipe.dx = dx;
+      if (!reduceMotion.matches) dragArticle(dx * 0.4, false);
+    });
+    function endSwipe(event) {
+      var ended = swipe;
+      swipe = null;
+      if (!ended || !ended.locked) return;
+      dragArticle(0, !reduceMotion.matches);
+      var flick = Math.abs(ended.dx) > 40 && Date.now() - ended.at < 250;
+      if (event.type === "pointerup" && (Math.abs(ended.dx) > SWIPE_DISTANCE || flick)) {
+        move(ended.dx < 0 ? 1 : -1);
+      }
+    }
+    pane.addEventListener("pointerup", endSwipe);
+    pane.addEventListener("pointercancel", endSwipe);
+  }
+
+  // Pulling the top of the entry list down reloads its first page and the
+  // sidebar counts. Touch events, not pointer events: the list is a native
+  // scroller, which would take the gesture over and cancel the pointer.
+  var PULL_DISTANCE = 70;
+  function setupPullToRefresh() {
+    var indicator = document.querySelector("[data-ptr]");
+    var url = list.getAttribute("data-refresh-url");
+    if (!indicator || !url) return;
+    var pull = null;
+    function setPull(height) {
+      indicator.style.height = height ? height + "px" : "";
+      indicator.classList.toggle("is-ready", height >= PULL_DISTANCE && !indicator.classList.contains("is-loading"));
+    }
+    function refresh() {
+      indicator.classList.add("is-loading");
+      setPull(48);
+      prefetched.clear();
+      htmx.ajax("GET", url, { target: "#entry-list", swap: "innerHTML" })
+        .then(function () { htmx.trigger(document.body, "counts-changed"); }, function () {})
+        .then(function () {
+          indicator.classList.remove("is-loading");
+          setPull(0);
+        });
+    }
+    list.addEventListener("touchstart", function (event) {
+      pull = null;
+      if (event.touches.length !== 1 || list.scrollTop > 0 || indicator.classList.contains("is-loading")) return;
+      pull = { x: event.touches[0].clientX, y: event.touches[0].clientY, distance: 0 };
+    }, { passive: true });
+    list.addEventListener("touchmove", function (event) {
+      if (!pull) return;
+      var dx = event.touches[0].clientX - pull.x;
+      var dy = event.touches[0].clientY - pull.y;
+      if (dy <= 0 || list.scrollTop > 0 || (!pull.distance && Math.abs(dx) > dy)) {
+        if (pull.distance) setPull(0);
+        indicator.classList.remove("is-pulling");
+        pull = null;
+        return;
+      }
+      event.preventDefault(); // no native overscroll while pulling
+      indicator.classList.add("is-pulling");
+      pull.distance = Math.min(dy * 0.5, 110);
+      setPull(pull.distance);
+    }, { passive: false });
+    function endPull(event) {
+      var ended = pull;
+      pull = null;
+      if (!ended) return;
+      indicator.classList.remove("is-pulling");
+      if (event.type === "touchend" && ended.distance >= PULL_DISTANCE) refresh();
+      else setPull(0);
+    }
+    list.addEventListener("touchend", endPull);
+    list.addEventListener("touchcancel", endPull);
+  }
+  if (list && pane) {
+    setupSwipe();
+    setupPullToRefresh();
   }
 
   document.addEventListener("keydown", function (event) {

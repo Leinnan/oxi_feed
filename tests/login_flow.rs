@@ -170,6 +170,51 @@ async fn health_and_static_assets_are_served() {
 }
 
 #[tokio::test]
+async fn pwa_manifest_service_worker_and_offline_page_are_served() {
+    let app = common::app().await;
+    let mut client = app.client();
+
+    let manifest = client.get("/static/manifest.webmanifest").await;
+    assert_eq!(manifest.status, StatusCode::OK);
+    assert_eq!(
+        manifest.headers["content-type"],
+        "application/manifest+json"
+    );
+    let manifest = manifest.json();
+    assert_eq!(manifest["start_url"], "/");
+    assert_eq!(manifest["display"], "standalone");
+
+    // The worker lives at the root so it controls every page, and is
+    // revalidated on each visit so deploys reach installed apps.
+    let worker = client.get("/sw.js").await;
+    assert_eq!(worker.status, StatusCode::OK);
+    assert_eq!(
+        worker.headers["content-type"],
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(worker.headers["cache-control"], "no-cache");
+    assert!(worker.body.contains("/static/app.css?v="));
+    assert!(worker.body.contains("\"/offline\""));
+    assert!(!worker.body.contains("__OXI_PRECACHE__"));
+
+    // The offline page is cached by the worker: no session data in it.
+    let offline = client.get("/offline").await;
+    assert_eq!(offline.status, StatusCode::OK);
+    assert!(offline.body.contains("You're offline"));
+    assert!(
+        offline
+            .body
+            .contains(r#"<meta name="csrf-token" content="">"#)
+    );
+
+    let mut admin = app.admin().await;
+    let page = admin.get("/").await;
+    assert!(page.body.contains(r#"rel="manifest""#));
+    assert!(page.body.contains(r#"name="theme-color""#));
+    assert!(page.body.contains("apple-touch-icon"));
+}
+
+#[tokio::test]
 async fn static_assets_are_served_precompressed() {
     use std::io::Read as _;
     let app = common::app().await;

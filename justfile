@@ -29,6 +29,14 @@ docs-check:
 css:
     {{tailwind}} -i styles/input.css -o src/static/app.css --minify
 
+# Maskable and Apple icons come from the full-bleed icons/icon.svg.
+# Regenerate the PWA icons (needs `rsvg-convert`).
+icons:
+    rsvg-convert -w 192 -h 192 src/static/favicon.svg -o src/static/icons/icon-192.png
+    rsvg-convert -w 512 -h 512 src/static/favicon.svg -o src/static/icons/icon-512.png
+    rsvg-convert -w 512 -h 512 src/static/icons/icon.svg -o src/static/icons/maskable-512.png
+    rsvg-convert -w 180 -h 180 src/static/icons/icon.svg -o src/static/icons/apple-touch-icon.png
+
 # Fails when src/static/app.css is stale relative to the templates.
 css-check:
     #!/usr/bin/env sh

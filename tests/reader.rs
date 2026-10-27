@@ -449,3 +449,28 @@ async fn id_lists_keep_order_and_ignore_duplicates_and_unknown_ids() {
         .unwrap();
     assert_eq!(changed, 1);
 }
+
+#[tokio::test]
+async fn first_page_fragments_refresh_the_mark_all_timestamp() {
+    let app = common::app().await;
+    let mut admin = app.admin().await;
+    common::seed_feed(&app, "admin", "https://a.example/feed", &["Alpha"]).await;
+
+    // Pull-to-refresh reloads the first page: the mark-all form must then
+    // cover everything it shows.
+    let fresh = admin.htmx_get("/?unread=0&fragment=items").await;
+    assert_eq!(fresh.status, StatusCode::OK);
+    assert!(fresh.body.contains("Alpha"));
+    assert!(fresh.body.contains(r#"id="rendered-at""#));
+
+    // Later pages extend the list and leave it alone.
+    let later = admin
+        .htmx_get("/?unread=0&fragment=items&cursor=1700000000-1")
+        .await;
+    assert_eq!(later.status, StatusCode::OK);
+    assert!(!later.body.contains(r#"id="rendered-at""#));
+
+    // Starred has no mark-all form to update.
+    let starred = admin.htmx_get("/starred?fragment=items").await;
+    assert!(!starred.body.contains(r#"id="rendered-at""#));
+}

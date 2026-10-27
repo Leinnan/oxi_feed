@@ -29,6 +29,9 @@ FeedMe and FocusReader.
   unread/all filter, starring, mark-all-read that spares entries arriving later,
   optional mark-read-on-scroll, full-text search (SQLite FTS5), feed icons,
   light/dark theme, FreshRSS-style keyboard shortcuts.
+- **Installable** — a progressive web app: add it to the home screen or
+  desktop, with swipe between entries, pull-to-refresh and a bottom action
+  bar on phones, and an offline page when the server is unreachable.
 - **Organisation** — categories, custom titles, entry labels, filter rules
   (mark read or star by phrase), OPML import/export, and import of a
   FreshRSS export with reading history.
@@ -140,6 +143,11 @@ harmless. The upload limit is `OXI_FEED_IMPORT_MAX_BYTES` (256 MiB).
   extractions, WebSub deliveries, HTTP status classes, database gauges).
 
 ## Mobile and desktop apps
+
+The web UI installs as an app by itself: **Add to Home Screen** in Safari on
+iOS, **Install app** in Chrome or Edge. Installing needs HTTPS (or
+`localhost`), because browsers only register service workers on secure
+origins. Native readers connect through the Google Reader API:
 
 1. In **Settings → Mobile & desktop apps**, set an API password.
 2. In the app, choose **FreshRSS** or **Google Reader API** and enter

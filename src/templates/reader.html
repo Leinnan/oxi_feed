@@ -2,12 +2,12 @@
 {% block title %}{% if sidebar.total_unread > 0 %}({{ sidebar.total_unread }}) {% endif %}{{ title }}{% endblock title %}
 {% block body_class %}h-dvh overflow-hidden{% endblock body_class %}
 {% block main %}
-<div class="flex h-[calc(100dvh-3.5rem)] min-h-0" data-reader>
-  <aside id="sidebar" class="fixed bottom-0 left-0 top-14 z-20 w-72 -translate-x-full overflow-y-auto overscroll-contain border-r border-line bg-panel pb-[env(safe-area-inset-bottom)] transition-transform motion-reduce:transition-none lg:static lg:inset-auto lg:w-64 lg:translate-x-0 lg:shrink-0" aria-label="Feeds"
+<div class="flex h-[calc(100dvh-var(--header-h))] min-h-0" data-reader>
+  <aside id="sidebar" class="fixed bottom-0 left-0 top-(--header-h) z-20 w-72 -translate-x-full overflow-y-auto overscroll-contain border-r border-line bg-panel pb-[env(safe-area-inset-bottom)] transition-transform motion-reduce:transition-none lg:static lg:inset-auto lg:w-64 lg:translate-x-0 lg:shrink-0" aria-label="Feeds"
          hx-get="/sidebar?stream={{ stream.key | urlencode }}" hx-trigger="counts-changed from:body" hx-swap="innerHTML">
     {% include "fragments/sidebar.html" %}
   </aside>
-  <div class="fixed inset-0 top-14 z-10 hidden bg-black/30 lg:hidden" data-sidebar-backdrop></div>
+  <div class="fixed inset-0 top-(--header-h) z-10 hidden bg-black/30 lg:hidden" data-sidebar-backdrop></div>
 
   <main id="main" class="flex min-w-0 flex-1 flex-col border-r border-line lg:max-w-md xl:max-w-lg">
     <div class="flex items-center gap-2 border-b border-line px-4 py-3">
@@ -46,12 +46,15 @@
       </form>
       {% endif %}
     </div>
-    <div id="entry-list" data-mark-on-open="{% if user.mark_read_on_open %}1{% else %}0{% endif %}" data-mark-on-scroll="{% if user.mark_read_on_scroll %}1{% else %}0{% endif %}" class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]" role="list" aria-label="Entries">
+    <div class="ptr" data-ptr aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>
+    </div>
+    <div id="entry-list" data-refresh-url="{{ stream.path }}?{{ query_prefix }}unread={% if unread_only %}1{% else %}0{% endif %}&amp;fragment=items" data-mark-on-open="{% if user.mark_read_on_open %}1{% else %}0{% endif %}" data-mark-on-scroll="{% if user.mark_read_on_scroll %}1{% else %}0{% endif %}" class="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]" role="list" aria-label="Entries">
       {% include "fragments/entry_items.html" %}
     </div>
   </main>
 
-  <section id="entry-pane" class="fixed inset-0 top-14 z-20 hidden min-w-0 flex-1 overflow-y-auto overscroll-contain bg-panel pb-[env(safe-area-inset-bottom)] lg:static lg:block lg:bg-surface" aria-label="Entry" tabindex="-1">
+  <section id="entry-pane" class="fixed inset-0 top-(--header-h) z-20 hidden min-w-0 flex-1 overflow-y-auto overscroll-contain bg-panel pb-[env(safe-area-inset-bottom)] lg:static lg:block lg:bg-surface" aria-label="Entry" tabindex="-1">
     <div class="flex h-full items-center justify-center p-8 text-center text-sm text-muted" data-empty-pane>
       <div>
         <p class="mb-2">Select an entry to read it.</p>

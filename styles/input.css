@@ -6,6 +6,12 @@
 @source "../src/error.rs";
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+/* Installed as an app (no browser chrome), and touch-first devices. */
+@custom-variant standalone (@media (display-mode: standalone));
+@custom-variant coarse (@media (pointer: coarse));
+
+/* Sticky header height, including the notch in standalone mode. */
+:root { --header-h: calc(3.5rem + env(safe-area-inset-top)); }
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -42,6 +48,8 @@
 @layer base {
   :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
   [hidden] { display: none !important; }
+  /* Panes scroll on their own: the page itself never rubber-bands. */
+  body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
   kbd { @apply rounded border border-line bg-panel px-1 font-mono text-[0.8em]; }
 }
 
@@ -55,11 +63,11 @@
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm font-medium hover:bg-sunken disabled:opacity-50; }
   .btn-primary { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accent-ink hover:opacity-90; }
   .btn-danger { @apply inline-flex items-center justify-center gap-2 rounded-lg border border-danger/40 px-3 py-2 text-sm font-medium text-danger hover:bg-danger/10; }
-  .btn-sm { @apply px-2 py-1 text-xs; }
+  .btn-sm { @apply px-2 py-1 text-xs coarse:min-h-11 coarse:px-3; }
   /* <summary> styled as a small button, right-aligned on its own row. */
   .edit-toggle { @apply ml-auto flex w-fit; }
-  .icon-btn { @apply inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink; }
-  .nav-link { @apply rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken hover:text-ink; }
+  .icon-btn { @apply inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink coarse:size-11; }
+  .nav-link { @apply rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken hover:text-ink coarse:py-2.5; }
   .nav-link.is-active { @apply bg-sunken font-medium text-ink; }
   .badge { @apply inline-flex min-w-6 items-center justify-center rounded-full bg-sunken px-1.5 text-xs tabular-nums text-muted; }
   .flash { @apply rounded-lg border px-4 py-3 text-sm; }
@@ -70,7 +78,7 @@
   .table th { @apply border-b border-line px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted; }
   .table td { @apply border-b border-line px-3 py-2 align-middle; }
 
-  .side-link { @apply flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-sunken; }
+  .side-link { @apply flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-sunken coarse:py-2.5; }
   .side-link.is-active { @apply bg-accent-soft font-medium text-ink; }
   .side-link.has-error { @apply text-danger; }
 
@@ -97,11 +105,27 @@
   .toast-success { @apply border-success/30 bg-panel text-success; }
   .toast-danger { @apply border-danger/30 bg-panel text-danger; }
   .toast-info, .toast-warning { @apply border-line bg-panel text-ink; }
-  .toast-close { @apply -mr-1 shrink-0 rounded px-1 text-muted hover:text-ink; }
+  .toast-close { @apply -mr-1 shrink-0 rounded px-1 text-muted hover:text-ink coarse:p-2; }
 
   /* Thin activity bar for htmx requests (`hx-indicator` on <body>). */
   .progress-bar { @apply pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left bg-accent; }
   .progress-bar.htmx-request { animation: progress 1.2s ease-out infinite; }
+
+  /* Entry toolbar: on phones a bottom bar of borderless icon buttons. */
+  .entry-toolbar .btn { @apply max-sm:size-11 max-sm:shrink-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0; }
+
+  /* Vertical scrolling stays native; horizontal drags over an open entry
+     are swipes to the next or previous one (app.js). */
+  [data-open-entry] { touch-action: pan-y pinch-zoom; }
+
+  /* Pull-to-refresh indicator above the entry list; app.js sets its
+     height while pulling and adds .is-ready / .is-loading. */
+  .ptr { @apply flex h-0 shrink-0 items-center justify-center overflow-hidden text-muted transition-[height] duration-150 motion-reduce:transition-none; }
+  .ptr.is-pulling { @apply transition-none; }
+  .ptr svg { @apply transition-transform motion-reduce:transition-none; }
+  .ptr.is-ready { @apply text-accent; }
+  .ptr.is-ready svg { @apply rotate-180; }
+  .ptr.is-loading svg { @apply motion-safe:animate-spin; }
 
   .shortcuts-dialog { @apply m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-line bg-panel p-5 text-ink shadow-xl backdrop:bg-black/40; }
 
