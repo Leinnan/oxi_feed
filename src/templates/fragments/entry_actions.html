@@ -1,13 +1,13 @@
 <button type="button" class="btn btn-sm" hx-post="/entries/{{ entry.id }}/read" hx-vals='{"value": "{% if entry.is_read %}0{% else %}1{% endif %}"}' hx-target="#entry-actions" hx-swap="innerHTML" data-toggle-read title="Toggle read (m)">
   {% if entry.is_read %}
-  <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
-  <span class="max-sm:sr-only">Mark unread</span>
+  <svg class="sm:max-lg:hidden xl:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
+  <span class="max-sm:sr-only lg:max-xl:sr-only">Mark unread</span>
   {% else %}
-  <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.1V12a9 9 0 1 1-5.3-8.2M21 4 12 13l-3-3"/></svg>
-  <span class="max-sm:sr-only">Mark read</span>
+  <svg class="sm:max-lg:hidden xl:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.1V12a9 9 0 1 1-5.3-8.2M21 4 12 13l-3-3"/></svg>
+  <span class="max-sm:sr-only lg:max-xl:sr-only">Mark read</span>
   {% endif %}
 </button>
 <button type="button" class="btn btn-sm {% if entry.is_starred %}text-accent{% endif %}" hx-post="/entries/{{ entry.id }}/star" hx-vals='{"value": "{% if entry.is_starred %}0{% else %}1{% endif %}"}' hx-target="#entry-actions" hx-swap="innerHTML" data-toggle-star aria-pressed="{% if entry.is_starred %}true{% else %}false{% endif %}" title="Toggle star (s)">
-  <svg class="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="{% if entry.is_starred %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
-  <span class="max-sm:sr-only">{% if entry.is_starred %}★ Starred{% else %}☆ Star{% endif %}</span>
+  <svg class="sm:max-lg:hidden xl:hidden" width="18" height="18" viewBox="0 0 24 24" fill="{% if entry.is_starred %}currentColor{% else %}none{% endif %}" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
+  <span class="max-sm:sr-only lg:max-xl:sr-only">{% if entry.is_starred %}★ Starred{% else %}☆ Star{% endif %}</span>
 </button>

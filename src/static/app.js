@@ -19,6 +19,15 @@
     try { return window.localStorage.getItem(key); } catch (_) { return null; }
   }
 
+  // Fixed panes and the reader height use --header-h. It follows the real
+  // header, which grows when the mobile search row opens.
+  var siteHeader = document.querySelector("body > header");
+  if (siteHeader && "ResizeObserver" in window) {
+    new ResizeObserver(function () {
+      root.style.setProperty("--header-h", siteHeader.offsetHeight + "px");
+    }).observe(siteHeader);
+  }
+
   // Installable app with an offline page (see /sw.js).
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
@@ -240,6 +249,7 @@
   var list = document.getElementById("entry-list");
   var pane = document.getElementById("entry-pane");
   var overlay = window.matchMedia("(max-width: 1023px)");
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function items() {
     return list ? Array.prototype.slice.call(list.querySelectorAll(".entry-item")) : [];
@@ -375,6 +385,7 @@
     var wasOpen = paneOpen();
     showPane(true);
     pane.scrollTop = 0;
+    keyScroll = null;
     var open = pane.querySelector("[data-open-entry]");
     if (!open) return;
     var id = open.getAttribute("data-open-entry");
@@ -571,7 +582,6 @@
 
   // ----------------------------------------------------------------- touch
 
-  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   function scrollsHorizontally(element, boundary) {
     for (var node = element; node && node !== boundary; node = node.parentElement) {
       if (node.scrollWidth > node.clientWidth + 1) {
@@ -703,6 +713,38 @@
     setupPullToRefresh();
   }
 
+  // Side by side, focus stays in the list after opening an entry (so j/k and
+  // Enter keep working); the scrolling keys read the article instead of
+  // scrolling the list. Focus inside the pane scrolls it natively.
+  function scrollPaneByKey(event) {
+    if (!list || !pane || overlay.matches || !paneOpen()) return false;
+    if (pane.contains(event.target) || event.target.closest("button, a, summary, dialog")) return false;
+    if (!pane.querySelector("[data-open-entry]")) return false;
+    var page = pane.clientHeight * 0.9;
+    var top = null;
+    var by = null;
+    switch (event.key) {
+      case " ": by = event.shiftKey ? -page : page; break;
+      case "PageDown": by = page; break;
+      case "PageUp": by = -page; break;
+      case "ArrowDown": by = 40; break;
+      case "ArrowUp": by = -40; break;
+      case "Home": top = 0; break;
+      case "End": top = pane.scrollHeight; break;
+      default: return false;
+    }
+    // A smooth scroll still running is cancelled by the next one: repeated
+    // presses add up from where the previous one was heading.
+    var now = Date.now();
+    var base = keyScroll && now - keyScroll.at < 600 ? keyScroll.top : pane.scrollTop;
+    if (top === null) top = base + by;
+    top = Math.max(0, Math.min(top, pane.scrollHeight - pane.clientHeight));
+    keyScroll = { top: top, at: now };
+    pane.scrollTo({ top: top, behavior: reduceMotion.matches ? "auto" : "smooth" });
+    return true;
+  }
+  var keyScroll = null;
+
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     var tag = (event.target.tagName || "").toLowerCase();
@@ -711,6 +753,7 @@
       return;
     }
     if (shortcuts && shortcuts.open) return; // the dialog handles Esc itself
+    if (scrollPaneByKey(event)) { event.preventDefault(); return; }
     switch (event.key) {
       case "?": toggleShortcuts(); break;
       case "/": {

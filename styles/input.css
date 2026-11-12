@@ -10,8 +10,9 @@
 @custom-variant standalone (@media (display-mode: standalone));
 @custom-variant coarse (@media (pointer: coarse));
 
-/* Sticky header height, including the notch in standalone mode. */
-:root { --header-h: calc(3.5rem + env(safe-area-inset-top)); }
+/* Sticky header height (h-14 plus its border), including the notch in
+   standalone mode. app.js keeps it in step with the real header. */
+:root { --header-h: calc(3.5rem + 1px + env(safe-area-inset-top)); }
 
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
